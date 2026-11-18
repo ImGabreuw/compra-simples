@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
 import type { ShoppingListActions } from "../application/shopping-list-actions.ts"
 import { ShoppingListError, type ShoppingList } from "../domain/shopping-list.ts"
-import { Completed, InlineError, Planning, PurchaseSummary, Review, Shopping } from "./components/shopping-flow.tsx"
+import { Completed, InlineError, ListEditor, PurchaseSummary, Review, Shopping } from "./components/shopping-flow.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { cn } from "./lib/utils.ts"
 
@@ -14,10 +14,11 @@ const screen = {
   completed: { title: "Compra concluída", step: 2 },
 }
 
-const steps = ["Planejar", "Comprar", "Revisar"]
+const steps = ["Lista", "Comprar", "Revisar"]
 
 export function App({ actions }: { actions: ShoppingListActions }) {
   const [list, setList] = useState<ShoppingList | null>(null)
+  const [showList, setShowList] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [pending, setPending] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -35,7 +36,6 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   }, [actions])
 
   useEffect(() => { loadList() }, [loadList])
-  useEffect(() => { heading.current?.focus() }, [list?.status])
 
   function run(key: string, action: () => Promise<ShoppingList>) {
     setPending(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }))
@@ -62,7 +62,11 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   const busy = Object.values(pending).some(Boolean)
   const localReady = offlineReady || !!navigator.serviceWorker?.controller
   const flowProps = list ? { list, actions, run, pending, errors } : null
-  const stage = list ? screen[list.status] : null
+  const editingShoppingList = list?.status === "shopping" && showList
+  const viewingList = list?.status === "planning" || editingShoppingList
+  const stage = list ? screen[viewingList ? "planning" : list.status] : null
+
+  useEffect(() => { heading.current?.focus() }, [list?.status, stage?.step])
 
   async function applyUpdate() {
     const registration = await navigator.serviceWorker.getRegistration()
@@ -104,24 +108,42 @@ export function App({ actions }: { actions: ShoppingListActions }) {
         {flowProps && stage ? (
           <>
             <ol aria-label="Etapas da compra" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
-              {steps.map((step, index) => (
-                <li key={step} className="flex items-center gap-2" aria-current={stage.step === index ? "step" : undefined}>
-                  {index > 0 && <ArrowRight aria-hidden="true" className="size-3.5 opacity-65" />}
-                  <span className={cn("rounded-full px-2.5 py-1", stage.step === index && "bg-accent text-accent-foreground")}>
-                    {step}
-                  </span>
-                </li>
-              ))}
+              {steps.map((step, index) => {
+                const active = stage.step === index
+                const canSwitch = list?.status === "shopping" && !active && index < 2
+                return (
+                  <li key={step} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
+                    {index > 0 && <ArrowRight aria-hidden="true" className="size-3.5 opacity-65" />}
+                    {canSwitch ? (
+                      <button
+                        type="button"
+                        disabled={!!pending.add}
+                        onClick={() => setShowList(index === 0)}
+                        className="min-h-11 rounded-full px-2.5 text-primary underline underline-offset-4 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+                      >
+                        {step}
+                      </button>
+                    ) : (
+                      <span className={cn("rounded-full px-2.5 py-1", active && "bg-accent text-accent-foreground")}>
+                        {step}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
             </ol>
             <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight outline-none sm:mb-7 sm:text-4xl">{stage.title}</h1>
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
               <div>
-                {list?.status === "planning" && <Planning {...flowProps} />}
-                {list?.status === "shopping" && <Shopping {...flowProps} />}
+                {viewingList && <ListEditor {...flowProps} />}
+                {list?.status === "shopping" && !editingShoppingList && <Shopping {...flowProps} />}
                 {list?.status === "review" && <Review {...flowProps} />}
                 {list?.status === "completed" && <Completed list={list} />}
               </div>
-              <PurchaseSummary {...flowProps} />
+              <PurchaseSummary
+                {...flowProps}
+                onResumeShopping={editingShoppingList ? () => setShowList(false) : undefined}
+              />
             </div>
           </>
         ) : loadError ? (

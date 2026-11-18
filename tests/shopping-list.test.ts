@@ -33,6 +33,18 @@ test("a check uses the planned quantity and repeated writes set the same state",
   assert.equal(list.items[1]?.checked, false)
 })
 
+test("adding a list item during shopping preserves the checks and keeps the purchase open", () => {
+  const shopping = setItemChecked(shoppingList(), "eggs", true)
+  const updated = addPlannedItem(shopping, "bananas", "Bananas", 3)
+
+  assert.equal(updated.status, "shopping")
+  assert.deepEqual(updated.items[0], shopping.items[0])
+  assert.equal(updated.items[2]?.plannedQuantity, 3)
+  assert.equal(updated.items[2]?.checked, false)
+  assert.equal(setItemChecked(updated, "bananas", true).items[2]?.purchasedQuantity, 3)
+  assert.throws(() => addPlannedItem(startReview(updated), "extra", "Extra"), /nesta etapa/)
+})
+
 test("review records only checked purchases, with exact subtotals and standalone extras", () => {
   let list = startReview(setItemChecked(shoppingList(), "eggs", true))
   list = setPurchaseDetails(list, "eggs", { quantity: 6, unitPriceCents: 125 })

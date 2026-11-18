@@ -33,7 +33,9 @@ export function InlineError({ message }: { message?: string }) {
   return <p role="alert" className="mt-2 text-sm font-medium text-destructive">{message}</p>
 }
 
-export function Planning({ list, actions, run, pending, errors }: FlowProps) {
+export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
+  const canEditExistingItems = list.status === "planning"
+
   async function addItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -67,36 +69,44 @@ export function Planning({ list, actions, run, pending, errors }: FlowProps) {
       </form>
 
       {list.items.length ? (
-        <ul className={itemList} aria-label="Produtos planejados">
+        <ul className={itemList} aria-label="Produtos da lista">
           {list.items.map(item => {
             const key = `plan-${item.id}`
             return (
               <li key={item.id} className={cn(panel, "p-3.5 sm:px-5")}>
                 <div className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 break-words font-semibold">{item.name}</span>
-                  <Input
-                    className="w-19"
-                    aria-label={`Quantidade planejada de ${item.name}`}
-                    type="number"
-                    min="1"
-                    step="1"
-                    defaultValue={item.plannedQuantity ?? 1}
-                    onBlur={event => {
-                      const quantity = Number(event.currentTarget.value)
-                      if (quantity !== item.plannedQuantity) {
-                        void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
-                      }
-                    }}
-                  />
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Remover ${item.name}`}
-                    disabled={!!pending[key]}
-                    onClick={() => void run(key, () => actions.removeItem(list.id, item.id))}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
+                  {canEditExistingItems ? (
+                    <>
+                      <Input
+                        className="w-19"
+                        aria-label={`Quantidade na lista de ${item.name}`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        defaultValue={item.plannedQuantity ?? 1}
+                        onBlur={event => {
+                          const quantity = Number(event.currentTarget.value)
+                          if (quantity !== item.plannedQuantity) {
+                            void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
+                          }
+                        }}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Remover ${item.name}`}
+                        disabled={!!pending[key]}
+                        onClick={() => void run(key, () => actions.removeItem(list.id, item.id))}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </>
+                  ) : (
+                    <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                      {item.checked && "Comprado · "}{item.plannedQuantity} un.
+                    </span>
+                  )}
                 </div>
                 <InlineError message={errors[key]} />
               </li>
@@ -304,7 +314,9 @@ export function Completed({ list }: { list: ShoppingList }) {
   )
 }
 
-export function PurchaseSummary({ list, actions, run, errors, pending }: FlowProps) {
+export function PurchaseSummary({ list, actions, run, errors, pending, onResumeShopping }: FlowProps & {
+  onResumeShopping?: () => void
+}) {
   const { totalCents, pendingCount, unboughtCount } = getPurchaseTotals(list)
   const totalItems = list.items.length
   const checkedCount = totalItems - unboughtCount
@@ -313,7 +325,8 @@ export function PurchaseSummary({ list, actions, run, errors, pending }: FlowPro
   const flow = (action: (id: string) => Promise<ShoppingList>) => void run("flow", () => action(list.id))
 
   if (list.status === "planning" || list.status === "shopping") {
-    const shopping = list.status === "shopping"
+    const shopping = list.status === "shopping" && !onResumeShopping
+    const nextLabel = onResumeShopping ? "Continuar compra" : shopping ? "Revisar compra" : "Iniciar compra"
     const listCount = totalItems === 1 ? "1 produto" : `${totalItems} produtos`
     return (
       <aside className={cn(panel, "p-4 sm:p-5 lg:sticky lg:top-6")}>
@@ -324,10 +337,10 @@ export function PurchaseSummary({ list, actions, run, errors, pending }: FlowPro
         {shopping && <progress className="mt-4 block h-1.5 w-full accent-primary" value={checkedCount} max={totalItems} aria-label="Itens comprados" />}
         <Button
           className="mt-5 w-full"
-          disabled={!!pending.flow || totalItems === 0}
-          onClick={() => flow(shopping ? actions.startReview : actions.startShopping)}
+          disabled={!!pending.flow || !!pending.add || totalItems === 0}
+          onClick={onResumeShopping ?? (() => flow(shopping ? actions.startReview : actions.startShopping))}
         >
-          {shopping ? "Revisar compra" : "Iniciar compra"}
+          {nextLabel}
         </Button>
         <InlineError message={errors.flow} />
       </aside>

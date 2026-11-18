@@ -25,7 +25,7 @@ export function addPlannedItem(
   name: string,
   quantity = 1,
 ): ShoppingList {
-  requireStatus(list, "planning")
+  if (list.status !== "shopping") requireStatus(list, "planning")
   requireQuantity(quantity)
   return addItem(list, id, name, quantity)
 }
