@@ -1,0 +1,125 @@
+import { ArrowRight, ShoppingBasket, WifiOff } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { useRegisterSW } from "virtual:pwa-register/react"
+import type { ShoppingListActions } from "../application/shopping-list-actions.ts"
+import { ShoppingListError, type ShoppingList } from "../domain/shopping-list.ts"
+import { Completed, InlineError, Planning, PurchaseSummary, Review, Shopping } from "./components/shopping-flow.tsx"
+import { Button } from "./components/ui/button.tsx"
+import { cn } from "./lib/utils.ts"
+
+const screen = {
+  planning: { title: "Sua lista de compras", step: 0 },
+  shopping: { title: "No supermercado", step: 1 },
+  review: { title: "Confira o cupom", step: 2 },
+  completed: { title: "Compra concluída", step: 2 },
+}
+
+const steps = ["Planejar", "Comprar", "Revisar"]
+
+export function App({ actions }: { actions: ShoppingListActions }) {
+  const [list, setList] = useState<ShoppingList | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [pending, setPending] = useState<Record<string, number>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const heading = useRef<HTMLHeadingElement>(null)
+  const {
+    offlineReady: [offlineReady],
+    needRefresh: [needRefresh],
+    updateServiceWorker,
+  } = useRegisterSW()
+
+  const loadList = useCallback(() => {
+    setLoadError(false)
+    void actions.open().then(setList, () => setLoadError(true))
+  }, [actions])
+
+  useEffect(() => { loadList() }, [loadList])
+  useEffect(() => { heading.current?.focus() }, [list?.status])
+
+  function run(key: string, action: () => Promise<ShoppingList>) {
+    setPending(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }))
+    setErrors(current => ({ ...current, [key]: "" }))
+    const next = queue.current.then(async () => {
+      try {
+        setList(await action())
+        setErrors(current => ({ ...current, [key]: "" }))
+        return true
+      } catch (error) {
+        const message = error instanceof ShoppingListError
+          ? error.message
+          : "Não foi possível salvar a alteração. Tente novamente."
+        setErrors(current => ({ ...current, [key]: message }))
+        return false
+      } finally {
+        setPending(current => ({ ...current, [key]: current[key] - 1 }))
+      }
+    })
+    queue.current = next
+    return next
+  }
+
+  const busy = Object.values(pending).some(Boolean)
+  const localReady = offlineReady || !!navigator.serviceWorker?.controller
+  const flowProps = list ? { list, actions, run, pending, errors } : null
+  const stage = list ? screen[list.status] : null
+
+  return (
+    <div className="mx-auto min-h-screen max-w-5xl px-4 pb-10 sm:px-7 lg:px-10">
+      <header className="flex min-h-21 flex-wrap items-center justify-between gap-3 border-b border-border py-4">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
+            <ShoppingBasket aria-hidden="true" className="size-5" strokeWidth={1.8} />
+          </span>
+          <span className="text-base font-semibold tracking-tight sm:text-lg">Compra Simples</span>
+        </div>
+        {list && localReady && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground">
+            <WifiOff aria-hidden="true" className="size-3.5" />
+            Pronto offline
+          </span>
+        )}
+      </header>
+
+      <main className="pt-6 sm:pt-9">
+        {needRefresh && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+            <p className="text-sm">Uma nova versão está disponível.</p>
+            <Button variant="outline" disabled={busy} onClick={() => void updateServiceWorker(true)}>Atualizar</Button>
+          </div>
+        )}
+        {flowProps && stage ? (
+          <>
+            <ol aria-label="Etapas da compra" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
+              {steps.map((step, index) => (
+                <li key={step} className="flex items-center gap-2" aria-current={stage.step === index ? "step" : undefined}>
+                  {index > 0 && <ArrowRight aria-hidden="true" className="size-3.5 opacity-65" />}
+                  <span className={cn("rounded-full px-2.5 py-1", stage.step === index && "bg-accent text-accent-foreground")}>
+                    {step}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight sm:mb-7 sm:text-4xl">{stage.title}</h1>
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
+              <div>
+                {list?.status === "planning" && <Planning {...flowProps} />}
+                {list?.status === "shopping" && <Shopping {...flowProps} />}
+                {list?.status === "review" && <Review {...flowProps} />}
+                {list?.status === "completed" && <Completed list={list} />}
+              </div>
+              <PurchaseSummary {...flowProps} />
+            </div>
+          </>
+        ) : loadError ? (
+          <div className="rounded-xl border border-border bg-card p-5">
+            <InlineError message="Não foi possível abrir a lista salva neste aparelho." />
+            <Button variant="outline" className="mt-3" onClick={loadList}>Tentar novamente</Button>
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">Abrindo sua lista…</p>
+        )}
+      </main>
+    </div>
+  )
+}
