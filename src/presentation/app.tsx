@@ -113,7 +113,7 @@ export function App({ actions }: { actions: ShoppingListActions }) {
                 </li>
               ))}
             </ol>
-            <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight sm:mb-7 sm:text-4xl">{stage.title}</h1>
+            <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight outline-none sm:mb-7 sm:text-4xl">{stage.title}</h1>
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
               <div>
                 {list?.status === "planning" && <Planning {...flowProps} />}
