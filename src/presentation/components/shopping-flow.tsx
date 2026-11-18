@@ -153,7 +153,11 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
   function saveItem(form: HTMLFormElement | null, item: ShoppingItem) {
     if (!form) return
     const data = new FormData(form)
-    void run(`receipt-${item.id}`, () => {
+    const key = `receipt-${item.id}`
+    const unchanged = Number(data.get(`quantity-${item.id}`)) === item.purchasedQuantity
+      && data.get(`price-${item.id}`) === priceForInput(item.unitPriceCents)
+    if (unchanged && !errors[key]) return
+    void run(key, () => {
       const details = readDetails(data, item.id)
       return actions.savePurchaseDetails(list.id, item.id, details)
     })

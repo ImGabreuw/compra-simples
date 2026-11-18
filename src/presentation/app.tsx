@@ -64,6 +64,17 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   const flowProps = list ? { list, actions, run, pending, errors } : null
   const stage = list ? screen[list.status] : null
 
+  async function applyUpdate() {
+    const registration = await navigator.serviceWorker.getRegistration()
+    const waiting = registration?.waiting
+    if (waiting && !navigator.serviceWorker.controller) {
+      waiting.addEventListener("statechange", () => {
+        if (waiting.state === "activated") window.location.reload()
+      })
+    }
+    await updateServiceWorker(true)
+  }
+
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-4 pb-10 sm:px-7 lg:px-10">
       <header className="flex min-h-21 flex-wrap items-center justify-between gap-3 border-b border-border py-4">
@@ -73,7 +84,9 @@ export function App({ actions }: { actions: ShoppingListActions }) {
           </span>
           <span className="text-base font-semibold tracking-tight sm:text-lg">Compra Simples</span>
         </div>
-        {list && localReady && (
+        {busy ? (
+          <span role="status" className="text-xs font-medium text-muted-foreground">Salvando alterações…</span>
+        ) : list && localReady && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground">
             <WifiOff aria-hidden="true" className="size-3.5" />
             Pronto offline
@@ -81,11 +94,11 @@ export function App({ actions }: { actions: ShoppingListActions }) {
         )}
       </header>
 
-      <main className="pt-6 sm:pt-9">
+      <main aria-busy={busy} className="pt-6 sm:pt-9">
         {needRefresh && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
             <p className="text-sm">Uma nova versão está disponível.</p>
-            <Button variant="outline" disabled={busy} onClick={() => void updateServiceWorker(true)}>Atualizar</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void applyUpdate()}>Atualizar</Button>
           </div>
         )}
         {flowProps && stage ? (
