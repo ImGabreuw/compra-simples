@@ -65,7 +65,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
           </div>
           <div className="col-span-2 flex flex-wrap items-end gap-3">
             <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
-              <Label htmlFor="desired-price">Preço desejado por un. (opcional)</Label>
+              <Label htmlFor="desired-price">Preço por un. (opcional)</Label>
               <Input id="desired-price" name="desired-price" inputMode="decimal" placeholder="0,00" />
             </div>
             <Button type="submit" disabled={!!pending.add}>
@@ -121,7 +121,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                 </div>
                 <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
                   <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
-                    <Label htmlFor={priceKey}>Preço desejado por un. (opcional)</Label>
+                    <Label htmlFor={priceKey}>Preço</Label>
                     <Input
                       id={priceKey}
                       aria-label={`Preço desejado por unidade de ${item.name}`}
