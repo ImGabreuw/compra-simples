@@ -2,6 +2,8 @@ import { CheckCircle2, ClipboardList, Plus, Trash2 } from "lucide-react"
 import type { FormEvent } from "react"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
 import {
+  getEstimatedItemSubtotal,
+  getEstimatedTotals,
   getItemSubtotal,
   getPurchaseTotals,
   type ShoppingItem,
@@ -42,7 +44,8 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
     const data = new FormData(form)
     const name = String(data.get("name"))
     const quantity = Number(data.get("quantity"))
-    if (await run("add", () => actions.addItem(list.id, name, quantity))) {
+    const desiredPrice = String(data.get("desired-price"))
+    if (await run("add", () => actions.addItem(list.id, name, quantity, parsePrice(desiredPrice)))) {
       form.reset()
       form.querySelector("input")?.focus()
     }
@@ -51,7 +54,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
   return (
     <div className="grid gap-5">
       <form onSubmit={addItem} className={cn(panel, "p-4 sm:p-5")}>
-        <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-end gap-2.5 sm:grid-cols-[minmax(0,1fr)_5.25rem_auto]">
+        <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-end gap-3">
           <div className={fieldGroup}>
             <Label htmlFor="product-name">Produto</Label>
             <Input id="product-name" name="name" placeholder="Ex. Ovos" required autoComplete="off" />
@@ -60,10 +63,16 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
             <Label htmlFor="product-quantity">Qtd.</Label>
             <Input id="product-quantity" name="quantity" type="number" min="1" step="1" defaultValue="1" required />
           </div>
-          <Button type="submit" disabled={!!pending.add} className="col-span-2 sm:col-span-1">
-            <Plus aria-hidden="true" />
-            Adicionar
-          </Button>
+          <div className="col-span-2 flex flex-wrap items-end gap-3">
+            <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
+              <Label htmlFor="desired-price">Preço desejado por un. (opcional)</Label>
+              <Input id="desired-price" name="desired-price" inputMode="decimal" placeholder="0,00" />
+            </div>
+            <Button type="submit" disabled={!!pending.add}>
+              <Plus aria-hidden="true" />
+              Adicionar
+            </Button>
+          </div>
         </div>
         <InlineError message={errors.add} />
       </form>
@@ -72,6 +81,8 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
         <ul className={itemList} aria-label="Produtos da lista">
           {list.items.map(item => {
             const key = `plan-${item.id}`
+            const priceKey = `desired-price-${item.id}`
+            const estimatedSubtotal = getEstimatedItemSubtotal(item)
             return (
               <li key={item.id} className={cn(panel, "p-3.5 sm:px-5")}>
                 <div className="flex items-center gap-3">
@@ -108,7 +119,32 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                     </span>
                   )}
                 </div>
+                <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+                  <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
+                    <Label htmlFor={priceKey}>Preço desejado por un. (opcional)</Label>
+                    <Input
+                      id={priceKey}
+                      aria-label={`Preço desejado por unidade de ${item.name}`}
+                      aria-invalid={!!errors[priceKey]}
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      defaultValue={priceForInput(item.desiredUnitPriceCents ?? null)}
+                      onBlur={event => {
+                        const value = event.currentTarget.value
+                        if (value !== priceForInput(item.desiredUnitPriceCents ?? null) || errors[priceKey]) {
+                          void run(priceKey, () => actions.setDesiredUnitPrice(list.id, item.id, parsePrice(value)))
+                        }
+                      }}
+                    />
+                  </div>
+                  {estimatedSubtotal !== null && (item.plannedQuantity ?? 0) > 1 && (
+                    <p className="pb-2 text-sm text-muted-foreground">
+                      Subtotal <span className="ml-1 font-semibold tabular-nums text-foreground">{formatCurrency(estimatedSubtotal)}</span>
+                    </p>
+                  )}
+                </div>
                 <InlineError message={errors[key]} />
+                <InlineError message={errors[priceKey]} />
               </li>
             )
           })}
@@ -335,6 +371,7 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
           {shopping ? `${checkedCount} de ${totalItems}` : listCount}
         </p>
         {shopping && <progress className="mt-4 block h-1.5 w-full accent-primary" value={checkedCount} max={totalItems} aria-label="Itens comprados" />}
+        {totalItems > 0 && <EstimatedTotal list={list} />}
         <Button
           className="mt-5 w-full"
           disabled={!!pending.flow || !!pending.add || totalItems === 0}
@@ -376,5 +413,22 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
       )}
       <InlineError message={errors.flow} />
     </aside>
+  )
+}
+
+function EstimatedTotal({ list }: { list: ShoppingList }) {
+  const { totalCents, pendingCount } = getEstimatedTotals(list)
+  return (
+    <div className="mt-5 border-t border-border pt-4" aria-live="polite">
+      <p className="text-sm font-medium text-muted-foreground">
+        {pendingCount ? "Estimativa parcial" : "Total estimado"}
+      </p>
+      <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{formatCurrency(totalCents)}</p>
+      {pendingCount > 0 && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {pendingCount === 1 ? "1 item sem preço desejado" : `${pendingCount} itens sem preço desejado`}
+        </p>
+      )}
+    </div>
   )
 }

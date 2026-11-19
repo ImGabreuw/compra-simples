@@ -8,6 +8,7 @@ export type ShoppingItem = {
   id: string
   name: string
   plannedQuantity: number | null
+  desiredUnitPriceCents?: number | null
   checked: boolean
   purchasedQuantity: number | null
   unitPriceCents: number | null
@@ -24,16 +25,35 @@ export function addPlannedItem(
   id: string,
   name: string,
   quantity = 1,
+  desiredUnitPriceCents: number | null = null,
 ): ShoppingList {
   if (list.status !== "shopping") requireStatus(list, "planning")
   requireQuantity(quantity)
-  return addItem(list, id, name, quantity)
+  requirePrice(desiredUnitPriceCents)
+  const updated = addItem(list, id, name, quantity, desiredUnitPriceCents)
+  getEstimatedTotals(updated)
+  return updated
 }
 
 export function setPlannedQuantity(list: ShoppingList, id: string, quantity: number): ShoppingList {
   requireStatus(list, "planning")
   requireQuantity(quantity)
-  return changeItem(list, id, item => ({ ...item, plannedQuantity: quantity }))
+  const updated = changeItem(list, id, item => ({ ...item, plannedQuantity: quantity }))
+  getEstimatedTotals(updated)
+  return updated
+}
+
+export function setDesiredUnitPrice(list: ShoppingList, id: string, priceCents: number | null): ShoppingList {
+  if (list.status !== "shopping") requireStatus(list, "planning")
+  requirePrice(priceCents)
+  const updated = changeItem(list, id, item => ({
+    ...item,
+    desiredUnitPriceCents: priceCents,
+    unitPriceCents: list.status === "shopping" ? priceCents : item.unitPriceCents,
+  }))
+  getEstimatedTotals(updated)
+  getPurchaseTotals(updated)
+  return updated
 }
 
 export function removePlannedItem(list: ShoppingList, id: string): ShoppingList {
@@ -58,6 +78,9 @@ export function setItemChecked(list: ShoppingList, id: string, checked: boolean)
     purchasedQuantity: checked
       ? item.purchasedQuantity ?? item.plannedQuantity ?? 1
       : item.purchasedQuantity,
+    unitPriceCents: checked
+      ? item.unitPriceCents ?? item.desiredUnitPriceCents ?? null
+      : item.unitPriceCents,
   }))
   getPurchaseTotals(updated)
   return updated
@@ -82,9 +105,7 @@ export function setPurchaseDetails(
 ): ShoppingList {
   requireStatus(list, "review")
   requireQuantity(quantity)
-  if (unitPriceCents !== null && (!Number.isSafeInteger(unitPriceCents) || unitPriceCents < 0)) {
-    throw new ShoppingListError("Informe um preço válido.")
-  }
+  requirePrice(unitPriceCents)
 
   const updated = changeItem(list, id, item => {
     if (!item.checked) throw new ShoppingListError("Marque o item como comprado antes de informar o preço.")
@@ -97,6 +118,26 @@ export function setPurchaseDetails(
 export function getItemSubtotal(item: ShoppingItem): number | null {
   if (!item.checked || item.purchasedQuantity === null || item.unitPriceCents === null) return null
   return item.purchasedQuantity * item.unitPriceCents
+}
+
+export function getEstimatedItemSubtotal(item: ShoppingItem): number | null {
+  if (item.plannedQuantity === null || item.desiredUnitPriceCents == null) return null
+  return item.plannedQuantity * item.desiredUnitPriceCents
+}
+
+export function getEstimatedTotals(list: ShoppingList) {
+  let totalCents = 0
+  let pendingCount = 0
+
+  for (const item of list.items) {
+    if (item.plannedQuantity === null) continue
+    const subtotal = getEstimatedItemSubtotal(item)
+    if (subtotal === null) pendingCount++
+    else totalCents += subtotal
+  }
+
+  if (!Number.isSafeInteger(totalCents)) throw new ShoppingListError("O total ultrapassa o valor permitido.")
+  return { totalCents, pendingCount }
 }
 
 export function getPurchaseTotals(list: ShoppingList) {
@@ -136,12 +177,24 @@ function requireQuantity(quantity: number) {
   }
 }
 
+function requirePrice(priceCents: number | null) {
+  if (priceCents !== null && (!Number.isSafeInteger(priceCents) || priceCents < 0)) {
+    throw new ShoppingListError("Informe um preço válido.")
+  }
+}
+
 function changeItem(list: ShoppingList, id: string, change: (item: ShoppingItem) => ShoppingItem): ShoppingList {
   if (!list.items.some(item => item.id === id)) throw new ShoppingListError("Produto não encontrado.")
   return { ...list, items: list.items.map(item => item.id === id ? change(item) : item) }
 }
 
-function addItem(list: ShoppingList, id: string, name: string, plannedQuantity: number | null) {
+function addItem(
+  list: ShoppingList,
+  id: string,
+  name: string,
+  plannedQuantity: number | null,
+  desiredUnitPriceCents: number | null = null,
+) {
   const trimmedName = name.trim()
   if (!trimmedName) throw new ShoppingListError("Informe o nome do produto.")
   const fromReceipt = plannedQuantity === null
@@ -151,6 +204,7 @@ function addItem(list: ShoppingList, id: string, name: string, plannedQuantity: 
       id,
       name: trimmedName,
       plannedQuantity,
+      desiredUnitPriceCents,
       checked: fromReceipt,
       purchasedQuantity: fromReceipt ? 1 : null,
       unitPriceCents: null,

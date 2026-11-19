@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   addPlannedItem, addReceiptItem, completeShoppingList, createShoppingList,
-  getItemSubtotal, getPurchaseTotals, setItemChecked, setPlannedQuantity,
+  getEstimatedTotals, getItemSubtotal, getPurchaseTotals, setDesiredUnitPrice, setItemChecked, setPlannedQuantity,
   setPurchaseDetails, startReview, startShopping,
 } from "../src/domain/shopping-list.ts"
 
@@ -14,6 +14,69 @@ test("a planned item starts at one unit and trims its name", () => {
   for (const quantity of [0, -2, 0.5, NaN]) {
     assert.throws(() => setPlannedQuantity(list, "eggs", quantity), /quantidade inteira/)
   }
+})
+
+test("an optional desired unit price is copied to the purchase when the item is checked", () => {
+  let list = addPlannedItem(createShoppingList("list"), "eggs", "Ovos", 12, 125)
+  assert.equal(list.items[0]?.desiredUnitPriceCents, 125)
+  list = setItemChecked(startShopping(list), "eggs", true)
+  assert.equal(list.items[0]?.unitPriceCents, 125)
+  assert.equal(getPurchaseTotals(list).totalCents, 1500)
+})
+
+test("estimates distinguish unknown prices, zero and quantities without counting checked items twice", () => {
+  let list = addPlannedItem(createShoppingList("list"), "eggs", "Ovos", 12, 125)
+  list = addPlannedItem(list, "rice", "Arroz")
+  list = addPlannedItem(list, "free", "Amostra", 1, 0)
+  assert.deepEqual(getEstimatedTotals(list), { totalCents: 1500, pendingCount: 1 })
+  list = setPlannedQuantity(list, "eggs", 6)
+  assert.deepEqual(getEstimatedTotals(list), { totalCents: 750, pendingCount: 1 })
+  list = setItemChecked(startShopping(list), "eggs", true)
+  assert.deepEqual(getEstimatedTotals(list), { totalCents: 750, pendingCount: 1 })
+})
+
+test("shopping price corrections and clearing a price survive unchecking and rechecking", () => {
+  let list = addPlannedItem(createShoppingList("list"), "eggs", "Ovos", 12, 125)
+  list = setItemChecked(startShopping(list), "eggs", true)
+  list = setDesiredUnitPrice(list, "eggs", 100)
+  assert.equal(list.items[0]?.checked, true)
+  assert.equal(getEstimatedTotals(list).totalCents, 1200)
+  assert.equal(getPurchaseTotals(list).totalCents, 1200)
+  list = setItemChecked(list, "eggs", false)
+  list = setDesiredUnitPrice(list, "eggs", 90)
+  list = setItemChecked(list, "eggs", true)
+  assert.equal(list.items[0]?.unitPriceCents, 90)
+  list = setDesiredUnitPrice(list, "eggs", null)
+  assert.deepEqual(getEstimatedTotals(list), { totalCents: 0, pendingCount: 1 })
+  assert.equal(getPurchaseTotals(list).pendingCount, 1)
+})
+
+test("review can correct the paid price while keeping the desired price", () => {
+  const planned = addPlannedItem(createShoppingList("list"), "eggs", "Ovos", 12, 125)
+  let list = startReview(setItemChecked(startShopping(planned), "eggs", true))
+  list = setPurchaseDetails(list, "eggs", { quantity: 6, unitPriceCents: 100 })
+  list = setItemChecked(setItemChecked(list, "eggs", false), "eggs", true)
+  assert.equal(list.items[0]?.desiredUnitPriceCents, 125)
+  assert.equal(list.items[0]?.unitPriceCents, 100)
+  assert.equal(getPurchaseTotals(completeShoppingList(list)).totalCents, 600)
+  assert.throws(() => setDesiredUnitPrice(list, "eggs", 50), /nesta etapa/)
+})
+
+test("lists saved before desired prices were added remain usable", () => {
+  const oldList = shoppingList()
+  for (const item of oldList.items) delete item.desiredUnitPriceCents
+  assert.deepEqual(getEstimatedTotals(oldList), { totalCents: 0, pendingCount: 2 })
+  const updated = setDesiredUnitPrice(oldList, "eggs", 125)
+  assert.equal(setItemChecked(updated, "eggs", true).items[0]?.unitPriceCents, 125)
+})
+
+test("desired price updates reject invalid prices and totals outside integer precision", () => {
+  const list = addPlannedItem(createShoppingList("list"), "eggs", "Ovos", 2)
+  for (const price of [-1, 1.5, NaN, Infinity]) {
+    assert.throws(() => setDesiredUnitPrice(list, "eggs", price), /preço válido/)
+  }
+  assert.throws(() => setDesiredUnitPrice(list, "eggs", Number.MAX_SAFE_INTEGER), /total ultrapassa/)
+  assert.throws(() => addPlannedItem(list, "large", "Grande", 2, Number.MAX_SAFE_INTEGER), /total ultrapassa/)
 })
 
 function shoppingList() {

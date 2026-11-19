@@ -4,6 +4,7 @@ import {
   completeShoppingList,
   createShoppingList,
   removePlannedItem,
+  setDesiredUnitPrice,
   setItemChecked,
   setPlannedQuantity,
   setPurchaseDetails,
@@ -21,8 +22,11 @@ export function createShoppingListActions(repository: ShoppingListRepository, ne
       return (await repository.getCurrent()) ?? newList()
     },
     newList,
-    addItem(listId: string, name: string, quantity: number) {
-      return repository.update(listId, list => addPlannedItem(list, newId(), name, quantity))
+    addItem(listId: string, name: string, quantity: number, desiredUnitPriceCents: number | null = null) {
+      return repository.update(listId, list => addPlannedItem(list, newId(), name, quantity, desiredUnitPriceCents))
+    },
+    setDesiredUnitPrice(listId: string, itemId: string, priceCents: number | null) {
+      return repository.update(listId, list => setDesiredUnitPrice(list, itemId, priceCents))
     },
     setPlannedQuantity(listId: string, itemId: string, quantity: number) {
       return repository.update(listId, list => setPlannedQuantity(list, itemId, quantity))
