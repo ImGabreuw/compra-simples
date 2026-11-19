@@ -37,6 +37,26 @@ export function App({ actions }: { actions: ShoppingListActions }) {
 
   useEffect(() => { loadList() }, [loadList])
 
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return
+
+    function checkForUpdate() {
+      if (document.visibilityState !== "visible") return
+      void navigator.serviceWorker.getRegistration()
+        .then(registration => registration?.update())
+        .catch(() => undefined)
+    }
+
+    window.addEventListener("focus", checkForUpdate)
+    document.addEventListener("visibilitychange", checkForUpdate)
+    const interval = window.setInterval(checkForUpdate, 60_000)
+    return () => {
+      window.removeEventListener("focus", checkForUpdate)
+      document.removeEventListener("visibilitychange", checkForUpdate)
+      window.clearInterval(interval)
+    }
+  }, [])
+
   function run(key: string, action: () => Promise<ShoppingList>) {
     setPending(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }))
     setErrors(current => ({ ...current, [key]: "" }))

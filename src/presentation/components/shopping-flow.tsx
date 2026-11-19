@@ -60,7 +60,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
             <Input id="product-name" name="name" placeholder="Ex. Ovos" required autoComplete="off" />
           </div>
           <div className={fieldGroup}>
-            <Label htmlFor="product-quantity">Qtd.</Label>
+            <Label htmlFor="product-quantity">Un.</Label>
             <Input id="product-quantity" name="quantity" type="number" min="1" step="1" defaultValue="1" required />
           </div>
           <div className="col-span-2 flex flex-wrap items-end gap-3">
@@ -82,45 +82,31 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
           {list.items.map(item => {
             const key = `plan-${item.id}`
             const priceKey = `desired-price-${item.id}`
+            const quantityKey = `planned-quantity-${item.id}`
             const estimatedSubtotal = getEstimatedItemSubtotal(item)
             return (
               <li key={item.id} className={cn(panel, "p-3.5 sm:px-5")}>
                 <div className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 break-words font-semibold">{item.name}</span>
-                  {canEditExistingItems ? (
-                    <>
-                      <Input
-                        className="w-19"
-                        aria-label={`Quantidade na lista de ${item.name}`}
-                        type="number"
-                        min="1"
-                        step="1"
-                        defaultValue={item.plannedQuantity ?? 1}
-                        onBlur={event => {
-                          const quantity = Number(event.currentTarget.value)
-                          if (quantity !== item.plannedQuantity) {
-                            void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
-                          }
-                        }}
-                      />
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Remover ${item.name}`}
-                        disabled={!!pending[key]}
-                        onClick={() => void run(key, () => actions.removeItem(list.id, item.id))}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </>
-                  ) : (
-                    <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-                      {item.checked && "Comprado · "}{item.plannedQuantity} un.
+                  {canEditExistingItems && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Remover ${item.name}`}
+                      disabled={!!pending[key]}
+                      onClick={() => void run(key, () => actions.removeItem(list.id, item.id))}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  )}
+                  {!canEditExistingItems && item.checked && (
+                    <span className="shrink-0 text-sm font-medium text-muted-foreground">
+                      Comprado
                     </span>
                   )}
                 </div>
-                <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-                  <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
+                <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.25rem] items-end gap-3">
+                  <div className={fieldGroup}>
                     <Label htmlFor={priceKey}>Preço</Label>
                     <Input
                       id={priceKey}
@@ -137,12 +123,35 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                       }}
                     />
                   </div>
-                  {estimatedSubtotal !== null && (item.plannedQuantity ?? 0) > 1 && (
-                    <p className="pb-2 text-sm text-muted-foreground">
-                      Subtotal <span className="ml-1 font-semibold tabular-nums text-foreground">{formatCurrency(estimatedSubtotal)}</span>
-                    </p>
-                  )}
+                  <div className={fieldGroup}>
+                    <Label htmlFor={canEditExistingItems ? quantityKey : undefined}>Un.</Label>
+                    {canEditExistingItems ? (
+                      <Input
+                        id={quantityKey}
+                        aria-label={`Quantidade na lista de ${item.name}`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        defaultValue={item.plannedQuantity ?? 1}
+                        onBlur={event => {
+                          const quantity = Number(event.currentTarget.value)
+                          if (quantity !== item.plannedQuantity) {
+                            void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
+                          }
+                        }}
+                      />
+                    ) : (
+                      <p className="flex min-h-11 items-center text-sm tabular-nums text-muted-foreground">
+                        {item.plannedQuantity}
+                      </p>
+                    )}
+                  </div>
                 </div>
+                {estimatedSubtotal !== null && (item.plannedQuantity ?? 0) > 1 && (
+                  <p className="mt-3 text-right text-sm text-muted-foreground">
+                    Subtotal <span className="ml-1 font-semibold tabular-nums text-foreground">{formatCurrency(estimatedSubtotal)}</span>
+                  </p>
+                )}
                 <InlineError message={errors[key]} />
                 <InlineError message={errors[priceKey]} />
               </li>
