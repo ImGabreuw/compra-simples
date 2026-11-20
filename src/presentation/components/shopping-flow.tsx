@@ -337,41 +337,43 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
                 </Label>
               </div>
               {item.checked && (
-                <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                  <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] gap-3 sm:w-full sm:max-w-sm">
-                    <div className={fieldGroup}>
-                      <Label htmlFor={priceId}>Preço por un.</Label>
-                      <PriceInput
-                        id={priceId}
-                        name={priceId}
-                        aria-label={`Preço unitário de ${item.name}`}
-                        defaultValue={priceForInput(savedItem.unitPriceCents)}
-                        required
-                        onChange={event => previewItem(event.currentTarget.form, item.id)}
-                        onBlur={event => saveItem(event.currentTarget.form, savedItem)}
-                      />
-                    </div>
-                    <div className={fieldGroup}>
-                      <Label htmlFor={qtyId}>Un.</Label>
-                      <Input
-                        id={qtyId}
-                        name={qtyId}
-                        aria-label={`Quantidade comprada de ${item.name}`}
-                        type="number"
-                        min="1"
-                        step="1"
-                        required
-                        defaultValue={savedItem.purchasedQuantity ?? 1}
-                        onChange={event => previewItem(event.currentTarget.form, item.id)}
-                        onBlur={event => saveItem(event.currentTarget.form, savedItem)}
-                      />
-                    </div>
+                <div className="mt-2 grid grid-cols-[minmax(0,1.15fr)_3.25rem_minmax(0,1fr)] items-end gap-2 sm:grid-cols-[minmax(0,18rem)_5.25rem_minmax(0,12rem)] sm:gap-3">
+                  <div className={fieldGroup}>
+                    <Label htmlFor={priceId}>Preço por un.</Label>
+                    <PriceInput
+                      id={priceId}
+                      name={priceId}
+                      className="px-2 sm:px-3"
+                      aria-label={`Preço unitário de ${item.name}`}
+                      defaultValue={priceForInput(savedItem.unitPriceCents)}
+                      required
+                      onChange={event => previewItem(event.currentTarget.form, item.id)}
+                      onBlur={event => saveItem(event.currentTarget.form, savedItem)}
+                    />
+                  </div>
+                  <div className={fieldGroup}>
+                    <Label htmlFor={qtyId}>Un.</Label>
+                    <Input
+                      id={qtyId}
+                      name={qtyId}
+                      className="px-2 sm:px-3"
+                      aria-label={`Quantidade comprada de ${item.name}`}
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      defaultValue={savedItem.purchasedQuantity ?? 1}
+                      onChange={event => previewItem(event.currentTarget.form, item.id)}
+                      onBlur={event => saveItem(event.currentTarget.form, savedItem)}
+                    />
                   </div>
                   {subtotal !== null && Number.isSafeInteger(subtotal) && (
-                    <p className="max-w-full self-end break-all rounded-md bg-muted px-3 py-2 text-right text-lg font-semibold tabular-nums">
-                      <span className="sr-only">Total do item </span>
-                      {formatCurrency(subtotal)}
-                    </p>
+                    <dl className={cn(fieldGroup, "min-w-0 text-right")}>
+                      <dt className="text-sm leading-none font-medium">Total</dt>
+                      <dd className="grid min-h-11 content-center break-all rounded-md bg-muted px-2 py-1 font-semibold tabular-nums sm:px-3 sm:text-lg">
+                        {formatCurrency(subtotal)}
+                      </dd>
+                    </dl>
                   )}
                 </div>
               )}
@@ -449,10 +451,12 @@ export function ReadOnlyReview({ list, date }: { list: ShoppingList; date?: numb
                   )}
                 </div>
                 <dl className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-1 text-sm tabular-nums">
-                  <div className="min-w-0">
-                    <dt className="text-muted-foreground">{item.checked ? "Preço por un." : "Preço de referência"}</dt>
-                    <dd className="break-all">{price == null ? "Sem preço" : formatCurrency(price)}</dd>
-                  </div>
+                  {price != null && (
+                    <div className="min-w-0">
+                      <dt className="text-muted-foreground">{item.checked ? "Preço por un." : "Preço de referência"}</dt>
+                      <dd className="break-all">{formatCurrency(price)}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt className="text-muted-foreground">Un.</dt>
                     <dd>{quantity ?? 1}</dd>
