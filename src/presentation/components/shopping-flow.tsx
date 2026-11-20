@@ -35,12 +35,12 @@ export function InlineError({ message }: { message?: string }) {
   return <p role="alert" className="mt-2 text-sm font-medium text-destructive">{message}</p>
 }
 
-function PriceInput({ onBlur, placeholder = priceForInput(0), ...props }: ComponentProps<typeof Input>) {
+function PriceInput({ onBlur, ...props }: ComponentProps<typeof Input>) {
   return (
     <Input
       {...props}
       inputMode="decimal"
-      placeholder={placeholder}
+      placeholder={priceForInput(0)}
       onBlur={event => {
         const input = event.currentTarget
         try {
@@ -307,35 +307,27 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
           const savedItem = list.items[index]
           const checkKey = `check-${item.id}`
           const receiptKey = `receipt-${item.id}`
+          const checkboxId = `review-${item.id}`
           const qtyId = `quantity-${item.id}`
           const priceId = `price-${item.id}`
           const subtotal = getItemSubtotal(item)
-          const itemAction = item.checked ? "Tirar do cupom" : "Incluir no cupom"
           return (
-            <li key={item.id} className="py-3.5 sm:py-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="break-words text-base font-semibold">{item.name}</p>
-                  {!item.checked && <p className="mt-0.5 text-sm text-muted-foreground">Fora do cupom</p>}
-                </div>
-                <Button
-                  variant={item.checked ? "ghost" : "outline"}
-                  className="px-2.5 sm:px-3"
-                  aria-label={`${itemAction} (${item.name})`}
-                  disabled={!!pending[checkKey] || !!pending.flow}
-                  onClick={() => void toggleItem(item, !item.checked)}
-                >
-                  {itemAction}
-                </Button>
+            <li key={item.id} className="py-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <p className="min-w-0 break-words pt-2 font-semibold">{item.name}</p>
+                <Label htmlFor={checkboxId} className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 pr-1">
+                  <Checkbox
+                    id={checkboxId}
+                    aria-label={`${item.name} comprado`}
+                    checked={item.checked}
+                    disabled={!!pending[checkKey] || !!pending.flow}
+                    onCheckedChange={checked => void toggleItem(item, checked === true)}
+                  />
+                  Comprado
+                </Label>
               </div>
-              {item.checked ? (
+              {item.checked && (
                 <>
-                  {item.unitPriceCents !== null && subtotal !== null && Number.isSafeInteger(subtotal) && (
-                    <p className="mt-1 mb-3 break-words rounded-lg bg-muted px-3 py-2 text-base tabular-nums text-foreground">
-                      {formatCurrency(item.unitPriceCents)} × {item.purchasedQuantity} un. ={" "}
-                      <span className="font-semibold">{formatCurrency(subtotal)}</span>
-                    </p>
-                  )}
                   <div className="mt-2 grid grid-cols-[minmax(0,1fr)_5.25rem] gap-3">
                     <div className={fieldGroup}>
                       <Label htmlFor={priceId}>Preço por un.</Label>
@@ -343,7 +335,6 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
                         id={priceId}
                         name={priceId}
                         aria-label={`Preço unitário de ${item.name}`}
-                        placeholder="Informe o preço"
                         defaultValue={priceForInput(savedItem.unitPriceCents)}
                         required
                         onChange={event => previewItem(event.currentTarget.form, item.id)}
@@ -366,11 +357,13 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
                       />
                     </div>
                   </div>
+                  {item.unitPriceCents !== null && subtotal !== null && Number.isSafeInteger(subtotal) && (
+                    <p className="mt-3 break-words text-base tabular-nums text-muted-foreground">
+                      {formatCurrency(item.unitPriceCents)} × {item.purchasedQuantity} un. ={" "}
+                      <span className="font-semibold text-foreground">{formatCurrency(subtotal)}</span>
+                    </p>
+                  )}
                 </>
-              ) : item.desiredUnitPriceCents != null && (
-                <p className="mt-1.5 text-sm tabular-nums text-muted-foreground">
-                  Preço de referência <span className="font-medium text-foreground">{formatCurrency(item.desiredUnitPriceCents)} por un.</span>
-                </p>
               )}
               <InlineError message={errors[checkKey] || (item.checked ? errors[receiptKey] : undefined)} />
             </li>
@@ -387,15 +380,15 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
           )}
           {unboughtCount > 0 && checkedCount > 0 && (
             <p className="mt-2 text-sm text-muted-foreground">
-              {unboughtCount === 1 ? "1 item fora do cupom" : `${unboughtCount} itens fora do cupom`}
+              {unboughtCount === 1 ? "1 item não comprado" : `${unboughtCount} itens não comprados`}
             </p>
           )}
           <div id="review-completion-status" className="text-base text-muted-foreground" aria-live="polite">
-            {waitingForItems && <p>Inclua pelo menos um item no cupom para concluir.</p>}
+            {waitingForItems && <p>Marque pelo menos um item para concluir.</p>}
             {missingPrices > 0 && !hasInvalidItem && (
               <p className="mt-2">{missingPrices === 1 ? "1 item sem preço" : `${missingPrices} itens sem preço`}</p>
             )}
-            {hasInvalidItem && <p className="mt-2">Confira os preços e as quantidades dos itens no cupom.</p>}
+            {hasInvalidItem && <p className="mt-2">Confira os preços ou as quantidades dos itens marcados.</p>}
             {totalError && <p>{totalError}</p>}
           </div>
         </div>
