@@ -186,7 +186,14 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
                 disabled={!!pending[key]}
                 onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
               />
-              <span className="min-w-0 flex-1 break-words text-base font-semibold">{item.name}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-base font-semibold">{item.name}</span>
+                {item.desiredUnitPriceCents != null && (
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    Desejado <span className="tabular-nums">{formatCurrency(item.desiredUnitPriceCents)}</span> por un.
+                  </span>
+                )}
+              </span>
               <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{item.plannedQuantity} un.</span>
             </Label>
             {errors[key] && <div className="px-4 pb-3"><InlineError message={errors[key]} /></div>}
