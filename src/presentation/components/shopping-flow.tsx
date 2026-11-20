@@ -315,15 +315,22 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
             <li key={item.id} className="py-3.5">
               <div className="flex items-start justify-between gap-3">
                 <p className="min-w-0 break-words pt-2 font-semibold">{item.name}</p>
-                <Label htmlFor={checkboxId} className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 pr-1">
+                <Label
+                  htmlFor={checkboxId}
+                  className={cn(
+                    "flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3",
+                    item.checked ? "border-primary/20 bg-accent text-accent-foreground" : "border-border text-muted-foreground",
+                  )}
+                >
                   <Checkbox
                     id={checkboxId}
+                    className="size-5 rounded-md bg-card"
                     aria-label={`${item.name} comprado`}
                     checked={item.checked}
                     disabled={!!pending[checkKey] || !!pending.flow}
                     onCheckedChange={checked => void toggleItem(item, checked === true)}
                   />
-                  Comprado
+                  {item.checked ? "Comprado" : "Não comprado"}
                 </Label>
               </div>
               {item.checked && (

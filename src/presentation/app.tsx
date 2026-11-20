@@ -2,8 +2,10 @@ import { ArrowRight, ShoppingBasket, WifiOff } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
 import type { ShoppingListActions } from "../application/shopping-list-actions.ts"
+import type { SavedShoppingList } from "../application/shopping-list-repository.ts"
 import { ShoppingListError, type ShoppingList } from "../domain/shopping-list.ts"
 import { Completed, InlineError, ListEditor, PurchaseSummary, Review, Shopping } from "./components/shopping-flow.tsx"
+import { ArchivedList, SavedLists } from "./components/saved-lists.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { cn } from "./lib/utils.ts"
 
@@ -19,6 +21,9 @@ const steps = ["Lista", "Comprar", "Revisar"]
 export function App({ actions }: { actions: ShoppingListActions }) {
   const [list, setList] = useState<ShoppingList | null>(null)
   const [showList, setShowList] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [savedLists, setSavedLists] = useState<SavedShoppingList[] | null>(null)
+  const [historyLoadError, setHistoryLoadError] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [pending, setPending] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -57,12 +62,12 @@ export function App({ actions }: { actions: ShoppingListActions }) {
     }
   }, [])
 
-  function run(key: string, action: () => Promise<ShoppingList>) {
+  function run(key: string, action: () => Promise<ShoppingList>, onSuccess: (list: ShoppingList) => void = setList) {
     setPending(current => ({ ...current, [key]: (current[key] ?? 0) + 1 }))
     setErrors(current => ({ ...current, [key]: "" }))
     const next = queue.current.then(async () => {
       try {
-        setList(await action())
+        onSuccess(await action())
         setErrors(current => ({ ...current, [key]: "" }))
         return true
       } catch (error) {
@@ -84,9 +89,38 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   const flowProps = list ? { list, actions, run, pending, errors } : null
   const editingShoppingList = list?.status === "shopping" && showList
   const viewingList = list?.status === "planning" || editingShoppingList
-  const stage = list ? screen[viewingList ? "planning" : list.status] : null
+  const stage = list && !list.archived ? screen[viewingList ? "planning" : list.status] : null
 
-  useEffect(() => { heading.current?.focus() }, [list?.status, stage?.step])
+  useEffect(() => { heading.current?.focus() }, [list?.id, list?.status, list?.archived, stage?.step, showHistory])
+
+  function loadHistory() {
+    setSavedLists(null)
+    setHistoryLoadError(false)
+    setErrors(current => ({ ...current, history: "" }))
+    void queue.current.then(actions.listSaved).then(setSavedLists, () => setHistoryLoadError(true))
+  }
+
+  function toggleHistory() {
+    if (!showHistory) loadHistory()
+    setShowHistory(!showHistory)
+  }
+
+  function switchList(action: () => Promise<ShoppingList>) {
+    void run("history", action, selected => {
+      setList(selected)
+      setShowList(false)
+      setShowHistory(false)
+      setErrors({})
+    })
+  }
+
+  function archiveList(listId: string) {
+    void run("history", () => actions.archive(listId), archived => {
+      setList(current => current?.id === archived.id ? archived : current)
+      setSavedLists(current => current?.map(entry => entry.list.id === archived.id ? { ...entry, list: archived } : entry) ?? null)
+      heading.current?.focus()
+    })
+  }
 
   function openShoppingStep(showItems: boolean) {
     setShowList(showItems)
@@ -115,14 +149,21 @@ export function App({ actions }: { actions: ShoppingListActions }) {
           </span>
           <span className="text-base font-semibold tracking-tight sm:text-lg">Compra Simples</span>
         </div>
-        {busy ? (
-          <span role="status" className="text-xs font-medium text-muted-foreground">Salvando alterações…</span>
-        ) : list && localReady && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground">
-            <WifiOff aria-hidden="true" className="size-3.5" />
-            Pronto offline
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {busy ? (
+            <span role="status" className="text-xs font-medium text-muted-foreground">Salvando alterações…</span>
+          ) : list && localReady && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground">
+              <WifiOff aria-hidden="true" className="size-3.5" />
+              Pronto offline
+            </span>
+          )}
+          {list && (
+            <Button variant="outline" disabled={!!pending.history || !!pending.flow || !!pending.add} onClick={toggleHistory}>
+              {showHistory ? "Voltar à lista" : "Minhas listas"}
+            </Button>
+          )}
+        </div>
       </header>
 
       <main aria-busy={busy} className="pt-6 sm:pt-9">
@@ -132,7 +173,40 @@ export function App({ actions }: { actions: ShoppingListActions }) {
             <Button variant="outline" disabled={busy} onClick={() => void applyUpdate()}>Atualizar</Button>
           </div>
         )}
-        {flowProps && stage ? (
+        {list && showHistory ? (
+          <>
+            <div className="mb-5 flex max-w-2xl flex-wrap items-center justify-between gap-3">
+              <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Minhas listas</h1>
+              <Button disabled={!!pending.history} onClick={() => switchList(actions.newList)}>Nova lista</Button>
+            </div>
+            <InlineError message={errors.history} />
+            {savedLists ? (
+              <SavedLists
+                entries={savedLists}
+                currentId={list.id}
+                busy={!!pending.history}
+                onOpen={id => switchList(() => actions.openSaved(id))}
+                onArchive={archiveList}
+              />
+            ) : historyLoadError ? (
+              <>
+                <InlineError message="Não foi possível abrir suas listas." />
+                <Button variant="outline" className="mt-3" onClick={loadHistory}>Tentar novamente</Button>
+              </>
+            ) : (
+              <p role="status" className="text-muted-foreground">Abrindo suas listas…</p>
+            )}
+          </>
+        ) : list?.archived ? (
+          <>
+            <div className="mb-5 flex max-w-2xl flex-wrap items-center justify-between gap-3">
+              <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Lista arquivada</h1>
+              <Button disabled={!!pending.history} onClick={() => switchList(() => actions.restore(list.id))}>Restaurar rascunho</Button>
+            </div>
+            <InlineError message={errors.history} />
+            <ArchivedList list={list} />
+          </>
+        ) : flowProps && stage ? (
           <>
             <ol aria-label="Etapas da compra" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
               {steps.map((step, index) => {
@@ -161,11 +235,11 @@ export function App({ actions }: { actions: ShoppingListActions }) {
             </ol>
             <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight outline-none sm:mb-7 sm:text-4xl">{stage.title}</h1>
             {list?.status === "review" ? (
-              <Review {...flowProps} />
+              <Review key={flowProps.list.id} {...flowProps} />
             ) : (
               <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
                 <div>
-                  {viewingList && <ListEditor {...flowProps} />}
+                  {viewingList && <ListEditor key={flowProps.list.id} {...flowProps} />}
                   {list?.status === "shopping" && !editingShoppingList && <Shopping {...flowProps} />}
                   {list?.status === "completed" && <Completed list={list} />}
                 </div>

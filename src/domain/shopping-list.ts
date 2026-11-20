@@ -2,6 +2,7 @@ export type ShoppingList = {
   id: string
   status: "planning" | "shopping" | "review" | "completed"
   items: ShoppingItem[]
+  archived?: boolean
 }
 
 export type ShoppingItem = {

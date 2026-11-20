@@ -8,49 +8,68 @@ import {
   setItemChecked,
   setPlannedQuantity,
   setPurchaseDetails,
+  ShoppingListError,
   startReview,
   startShopping,
 } from "../domain/shopping-list.ts"
-import type { PurchaseDetails } from "../domain/shopping-list.ts"
+import type { PurchaseDetails, ShoppingList } from "../domain/shopping-list.ts"
 import type { ShoppingListRepository } from "./shopping-list-repository.ts"
 
 export function createShoppingListActions(repository: ShoppingListRepository, newId: () => string) {
   const newList = () => repository.create(createShoppingList(newId()))
 
+  function edit(listId: string, change: (list: ShoppingList) => ShoppingList) {
+    return repository.update(listId, list => {
+      if (list.archived) throw new ShoppingListError("Restaure a lista para editá-la.")
+      return change(list)
+    })
+  }
+
   return {
     async open() {
-      return (await repository.getCurrent()) ?? newList()
+      return (await repository.getCurrent()) ?? repository.create(createShoppingList(newId()), "if-empty")
     },
     newList,
+    listSaved: () => repository.getAll(),
+    openSaved: (listId: string) => repository.select(listId),
+    archive(listId: string) {
+      return repository.update(listId, list => {
+        if (list.status === "completed") throw new ShoppingListError("A compra já foi concluída.")
+        return { ...list, archived: true }
+      })
+    },
+    restore(listId: string) {
+      return repository.update(listId, list => ({ ...list, archived: false }))
+    },
     addItem(listId: string, name: string, quantity: number, desiredUnitPriceCents: number | null = null) {
-      return repository.update(listId, list => addPlannedItem(list, newId(), name, quantity, desiredUnitPriceCents))
+      return edit(listId, list => addPlannedItem(list, newId(), name, quantity, desiredUnitPriceCents))
     },
     setDesiredUnitPrice(listId: string, itemId: string, priceCents: number | null) {
-      return repository.update(listId, list => setDesiredUnitPrice(list, itemId, priceCents))
+      return edit(listId, list => setDesiredUnitPrice(list, itemId, priceCents))
     },
     setPlannedQuantity(listId: string, itemId: string, quantity: number) {
-      return repository.update(listId, list => setPlannedQuantity(list, itemId, quantity))
+      return edit(listId, list => setPlannedQuantity(list, itemId, quantity))
     },
     removeItem(listId: string, itemId: string) {
-      return repository.update(listId, list => removePlannedItem(list, itemId))
+      return edit(listId, list => removePlannedItem(list, itemId))
     },
     startShopping(listId: string) {
-      return repository.update(listId, startShopping)
+      return edit(listId, startShopping)
     },
     setItemChecked(listId: string, itemId: string, checked: boolean) {
-      return repository.update(listId, list => setItemChecked(list, itemId, checked))
+      return edit(listId, list => setItemChecked(list, itemId, checked))
     },
     startReview(listId: string) {
-      return repository.update(listId, startReview)
+      return edit(listId, startReview)
     },
     resumeShopping(listId: string) {
-      return repository.update(listId, resumeShopping)
+      return edit(listId, resumeShopping)
     },
     savePurchaseDetails(listId: string, itemId: string, details: PurchaseDetails) {
-      return repository.update(listId, list => setPurchaseDetails(list, itemId, details))
+      return edit(listId, list => setPurchaseDetails(list, itemId, details))
     },
     complete(listId: string, receipt: Record<string, PurchaseDetails>) {
-      return repository.update(listId, list => {
+      return edit(listId, list => {
         const reviewed = Object.entries(receipt).reduce(
           (current, [itemId, details]) => setPurchaseDetails(current, itemId, details),
           list,
