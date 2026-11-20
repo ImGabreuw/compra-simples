@@ -27,15 +27,13 @@ export function createShoppingListActions(repository: ShoppingListRepository, ne
   }
 
   return {
-    async open() {
-      return (await repository.getCurrent()) ?? repository.create(createShoppingList(newId()), "if-empty")
-    },
+    open: () => repository.create(createShoppingList(newId()), "reuse-draft"),
     newList,
     async buyAgain(list: ShoppingList) {
       return repository.create(duplicateCompletedList(list, newId(), newId))
     },
     listSaved: () => repository.getAll(),
-    openSaved: (listId: string) => repository.select(listId),
+    openSaved: (listId: string) => repository.get(listId),
     archive(listId: string) {
       return repository.update(listId, list => {
         if (list.status === "completed") throw new ShoppingListError("A compra já foi concluída.")

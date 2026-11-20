@@ -194,10 +194,11 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
         const quantity = (item.checked ? item.purchasedQuantity : item.plannedQuantity)
           ?? item.plannedQuantity ?? item.purchasedQuantity ?? 1
         return (
-          <li key={item.id} className={cn(panel, item.checked && "border-primary/20 bg-accent/75")}>
+          <li key={item.id} className={panel}>
             <Label htmlFor={id} className="flex min-h-17 cursor-pointer items-center gap-3.5 px-4 py-3.5 sm:px-5">
               <Checkbox
                 id={id}
+                className="data-[state=checked]:border-foreground data-[state=checked]:bg-foreground data-[state=checked]:text-background dark:data-[state=checked]:bg-foreground"
                 checked={item.checked}
                 disabled={!!pending[key]}
                 onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
@@ -312,6 +313,7 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
           const checkboxId = `review-${item.id}`
           const qtyId = `quantity-${item.id}`
           const priceId = `price-${item.id}`
+          const subtotal = getItemSubtotal(item)
           return (
             <li key={item.id} className="py-3.5">
               <div className="flex items-start justify-between gap-3">
@@ -365,7 +367,12 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
                       />
                     </div>
                   </div>
-                  <ReceiptLine item={item} className="sm:text-right" />
+                  {subtotal !== null && Number.isSafeInteger(subtotal) && (
+                    <p className="max-w-full self-end break-all rounded-md bg-muted px-3 py-2 text-right text-lg font-semibold tabular-nums">
+                      <span className="sr-only">Total do item </span>
+                      {formatCurrency(subtotal)}
+                    </p>
+                  )}
                 </div>
               )}
               <InlineError message={errors[checkKey] || (item.checked ? errors[receiptKey] : undefined)} />
@@ -376,7 +383,7 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
       <div className="py-4 sm:py-5">
         <div>
           {totals && checkedCount > 0 && (
-            <ReceiptTotal totalCents={totals.totalCents} partial={missingPrices > 0} />
+            <ReceiptTotal totalCents={totals.totalCents} label={missingPrices ? "Total parcial" : "Total da compra"} />
           )}
           {unboughtCount > 0 && checkedCount > 0 && (
             <p className="mt-2 text-sm text-muted-foreground">
@@ -401,52 +408,70 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
   )
 }
 
-function ReceiptLine({ item, className }: { item: ShoppingItem; className?: string }) {
-  const subtotal = getItemSubtotal(item)
-  if (item.unitPriceCents === null || subtotal === null || !Number.isSafeInteger(subtotal)) return null
-
-  return (
-    <p className={cn("min-w-0 break-words text-base tabular-nums text-muted-foreground", className)}>
-      {formatCurrency(item.unitPriceCents)} × {item.purchasedQuantity} un. ={" "}
-      <span className="font-semibold text-foreground">{formatCurrency(subtotal)}</span>
-    </p>
-  )
-}
-
-function ReceiptTotal({ totalCents, partial }: { totalCents: number; partial?: boolean }) {
+function ReceiptTotal({ totalCents, label }: { totalCents: number; label: string }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <p className="font-medium">{partial ? "Total parcial" : "Total da compra"}</p>
+      <p className="font-medium">{label}</p>
       <p className="break-all text-2xl font-semibold tabular-nums">{formatCurrency(totalCents)}</p>
     </div>
   )
 }
 
-export function PurchaseReceipt({ list, date }: { list: ShoppingList; date?: number }) {
-  const items = list.items.filter(item => item.checked)
-  const { totalCents } = getPurchaseTotals(list)
-  const purchaseDate = date === undefined ? null : new Date(date)
+export function ReadOnlyReview({ list, date }: { list: ShoppingList; date?: number }) {
+  const items = list.archived ? list.items : list.items.filter(item => item.checked)
+  const estimated = list.archived && !items.some(item => item.checked)
+  const { totalCents, pendingCount } = estimated ? getEstimatedTotals(list) : getPurchaseTotals(list)
+  const totalLabel = estimated
+    ? pendingCount ? "Estimativa parcial" : "Total estimado"
+    : pendingCount ? "Total parcial" : "Total da compra"
+  const displayDate = date === undefined ? null : new Date(date)
 
   return (
     <div className={receiptPanel}>
-      {purchaseDate && (
+      {displayDate && (
         <p className="border-b border-dashed border-border py-4 text-sm text-muted-foreground">
-          <time dateTime={purchaseDate.toISOString()}>{purchaseDate.toLocaleDateString("pt-BR", { dateStyle: "short" })}</time>
+          <time dateTime={displayDate.toISOString()}>{displayDate.toLocaleDateString("pt-BR", { dateStyle: "short" })}</time>
         </p>
       )}
       {items.length ? (
-        <ul className={receiptItems} aria-label="Produtos comprados">
-          {items.map(item => (
-            <li key={item.id} className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-              <p className="min-w-0 break-words font-semibold">{item.name}</p>
-              <ReceiptLine item={item} className="sm:text-right" />
-            </li>
-          ))}
+        <ul className={receiptItems} aria-label="Produtos da lista">
+          {items.map(item => {
+            const price = item.checked ? item.unitPriceCents : item.desiredUnitPriceCents
+            const quantity = item.checked ? item.purchasedQuantity : item.plannedQuantity
+            const subtotal = estimated ? getEstimatedItemSubtotal(item) : getItemSubtotal(item)
+
+            return (
+              <li key={item.id} className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">{item.name}</p>
+                  {list.archived && !estimated && !item.checked && (
+                    <p className="text-sm text-muted-foreground">Não comprado</p>
+                  )}
+                </div>
+                <dl className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-1 text-sm tabular-nums">
+                  <div className="min-w-0">
+                    <dt className="text-muted-foreground">{item.checked ? "Preço por un." : "Preço de referência"}</dt>
+                    <dd className="break-all">{price == null ? "Sem preço" : formatCurrency(price)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Un.</dt>
+                    <dd>{quantity ?? 1}</dd>
+                  </div>
+                  {subtotal !== null && (
+                    <div className="ml-auto min-w-0 text-right">
+                      <dt className="text-muted-foreground">Total</dt>
+                      <dd className="break-all font-semibold">{formatCurrency(subtotal)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </li>
+            )
+          })}
         </ul>
       ) : (
-        <p className="border-b border-dashed border-border py-4 text-muted-foreground">Nenhum item comprado.</p>
+        <p className="border-b border-dashed border-border py-4 text-muted-foreground">{list.archived ? "Lista vazia" : "Nenhum item comprado."}</p>
       )}
-      <div className="py-4 sm:py-5"><ReceiptTotal totalCents={totalCents} /></div>
+      {items.length > 0 && <div className="py-4 sm:py-5"><ReceiptTotal totalCents={totalCents} label={totalLabel} /></div>}
     </div>
   )
 }

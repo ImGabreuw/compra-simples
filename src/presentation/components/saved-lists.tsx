@@ -1,7 +1,8 @@
-import { Archive, ChevronRight, ReceiptText, ShoppingCart } from "lucide-react"
+import { Archive, ChevronRight, Eye } from "lucide-react"
 import type { SavedShoppingList } from "../../application/shopping-list-repository.ts"
-import { getPurchaseTotals, type ShoppingList } from "../../domain/shopping-list.ts"
+import { getPurchaseTotals } from "../../domain/shopping-list.ts"
 import { formatCurrency } from "../lib/amount.ts"
+import { cn } from "../lib/utils.ts"
 import { Button } from "./ui/button.tsx"
 
 const listDateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" })
@@ -9,15 +10,13 @@ const purchaseDateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short"
 
 type SavedListsProps = {
   entries: SavedShoppingList[]
-  currentId: string
   busy: boolean
   onOpen: (id: string) => void
   onArchive: (id: string) => void
-  onViewReceipt: (entry: SavedShoppingList) => void
-  onBuyAgain: (list: ShoppingList) => void
+  onView: (entry: SavedShoppingList) => void
 }
 
-export function SavedLists({ entries, currentId, busy, onOpen, onArchive, onViewReceipt, onBuyAgain }: SavedListsProps) {
+export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedListsProps) {
   const completed = entries.filter(({ list }) => !list.archived && list.status === "completed")
     .sort((left, right) => (right.list.completedAt ?? right.createdAt) - (left.list.completedAt ?? left.createdAt))
   const groups = [
@@ -33,63 +32,56 @@ export function SavedLists({ entries, currentId, busy, onOpen, onArchive, onView
       {groups.filter(group => group.entries.length).map(group => (
         <section key={group.id} aria-labelledby={`saved-${group.id}`}>
           <h2 id={`saved-${group.id}`} className="mb-2 text-lg font-semibold">{group.title}</h2>
-          <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+          <ul className={group.id === "drafts" ? "grid gap-2" : "divide-y divide-border rounded-xl border border-border bg-card"}>
             {group.entries.map(entry => {
               const { list, createdAt } = entry
-              if (list.status === "completed") {
-                const date = new Date(list.completedAt ?? createdAt)
-                const label = purchaseDateFormat.format(date)
-
+              const finished = list.status === "completed"
+              const names = list.items.slice(0, 2).map(item => item.name).join(", ")
+              const title = names ? `${names}${list.items.length > 2 ? "…" : ""}` : "Lista vazia"
+              const date = new Date(list.completedAt ?? createdAt)
+              const label = (finished ? purchaseDateFormat : listDateFormat).format(date)
+              const draft = group.id === "drafts"
+              if (draft) {
                 return (
-                  <li key={list.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4">
-                    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 sm:justify-start">
-                      <time dateTime={date.toISOString()} className="text-sm text-muted-foreground">{label}</time>
-                      <p className="break-all font-semibold tabular-nums">{formatCurrency(getPurchaseTotals(list).totalCents)}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" className="flex-1 sm:flex-none" disabled={busy} aria-label={`Ver cupom de ${label}`} onClick={() => onViewReceipt(entry)}>
-                        <ReceiptText aria-hidden="true" />
-                        Cupom
-                      </Button>
-                      <Button variant="secondary" className="flex-1 sm:flex-none" disabled={busy} aria-label={`Comprar novamente a lista de ${label}`} onClick={() => onBuyAgain(list)}>
-                        <ShoppingCart aria-hidden="true" />
-                        Comprar novamente
+                  <li key={list.id} className="flex items-center gap-1 rounded-xl border border-border bg-card p-1.5 sm:gap-2 sm:px-2">
+                    <Button
+                      variant="ghost"
+                      className="min-h-14 min-w-0 flex-1 justify-between px-2.5 text-left whitespace-normal sm:px-3"
+                      disabled={busy}
+                      aria-label={`Abrir lista ${title}, ${label}`}
+                      onClick={() => onOpen(list.id)}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-base font-semibold">{title}</span>
+                        <time dateTime={date.toISOString()} className="mt-0.5 block text-sm font-normal text-muted-foreground">{label}</time>
+                      </span>
+                      <ChevronRight aria-hidden="true" className="size-5 text-muted-foreground" />
+                    </Button>
+                    <div className="border-l border-border pl-1.5">
+                      <Button variant="ghost" size="icon" disabled={busy} title="Arquivar" aria-label={`Arquivar ${title}, ${label}`} onClick={() => onArchive(list.id)}>
+                        <Archive aria-hidden="true" className="size-5 text-muted-foreground" />
                       </Button>
                     </div>
                   </li>
                 )
               }
 
-              const productNames = list.items.slice(0, 2).map(item => item.name).join(", ")
-              const title = productNames ? `${productNames}${list.items.length > 2 ? "…" : ""}` : "Lista vazia"
-              const date = new Date(createdAt)
-              const label = listDateFormat.format(date)
-              const draft = group.id === "drafts"
-              const openLabel = draft ? "Abrir lista" : "Abrir lista arquivada"
-
+              const time = <time dateTime={date.toISOString()} className="text-sm text-muted-foreground">{label}</time>
               return (
-                <li key={list.id} className="flex items-center gap-1 p-1.5 sm:gap-2 sm:px-2">
+                <li key={list.id} className="flex items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
+                  <div className={cn("min-w-0", finished && "flex flex-wrap items-baseline gap-x-4 gap-y-0.5")}>
+                    {finished ? time : <p className="truncate font-semibold">{title}</p>}
+                    {finished ? <p className="break-all font-semibold tabular-nums">{formatCurrency(getPurchaseTotals(list).totalCents)}</p> : time}
+                  </div>
                   <Button
-                    variant="ghost"
-                    className="min-w-0 flex-1 justify-between px-2.5 text-left whitespace-normal sm:px-3"
+                    variant="outline"
                     disabled={busy}
-                    aria-label={`${openLabel} ${title}, ${label}`}
-                    onClick={() => onOpen(list.id)}
+                    aria-label={finished ? `Ver compra de ${label}` : `Ver lista arquivada ${title}, ${label}`}
+                    onClick={() => onView(entry)}
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate text-base font-semibold">{title}</span>
-                      <span className="mt-0.5 block text-sm font-normal text-muted-foreground">
-                        <time dateTime={date.toISOString()}>{label}</time>
-                        {draft && list.id === currentId && " · Atual"}
-                      </span>
-                    </span>
-                    <ChevronRight aria-hidden="true" className="size-5 text-muted-foreground" />
+                    <Eye aria-hidden="true" />
+                    Ver
                   </Button>
-                  {draft && (
-                    <Button variant="ghost" size="icon" disabled={busy} title="Arquivar" aria-label={`Arquivar ${title}, ${label}`} onClick={() => onArchive(list.id)}>
-                      <Archive aria-hidden="true" className="size-5 text-muted-foreground" />
-                    </Button>
-                  )}
                 </li>
               )
             })}
@@ -97,28 +89,5 @@ export function SavedLists({ entries, currentId, busy, onOpen, onArchive, onView
         </section>
       ))}
     </div>
-  )
-}
-
-export function ArchivedList({ list }: { list: ShoppingList }) {
-  if (!list.items.length) return <p className="text-muted-foreground">Lista vazia</p>
-
-  return (
-    <ul className="grid w-full gap-2" aria-label="Produtos da lista arquivada">
-      {list.items.map(item => {
-        const quantity = item.checked ? item.purchasedQuantity : item.plannedQuantity
-        const price = item.checked ? item.unitPriceCents : item.desiredUnitPriceCents
-        return (
-          <li key={item.id} className="rounded-xl border border-border bg-card p-4">
-            <p className="break-words font-semibold">{item.name}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {quantity ?? 1} un.
-              {price != null && ` · ${formatCurrency(price)} por un.`}
-              {item.checked && " · Comprado"}
-            </p>
-          </li>
-        )
-      })}
-    </ul>
   )
 }

@@ -5,7 +5,6 @@ import type { SavedShoppingList, ShoppingListRepository } from "../src/applicati
 
 function setup() {
   const records = new Map<string, SavedShoppingList>()
-  let currentId = ""
   let id = 0
   function recordFor(listId: string) {
     const record = records.get(listId)
@@ -14,17 +13,14 @@ function setup() {
   }
 
   const repository: ShoppingListRepository = {
-    async getCurrent() { return records.get(currentId)?.list ?? null },
     async getAll() { return Array.from(records.values()).reverse() },
-    async select(listId) {
-      const { list } = recordFor(listId)
-      currentId = listId
-      return list
-    },
+    async get(listId) { return recordFor(listId).list },
     async create(list, mode) {
-      if (mode === "if-empty" && currentId) return recordFor(currentId).list
+      if (mode === "reuse-draft") {
+        const draft = Array.from(records.values()).reverse().find(({ list }) => !list.archived && list.status !== "completed")
+        if (draft) return draft.list
+      }
       records.set(list.id, { list, createdAt: records.size + 1 })
-      currentId = list.id
       return list
     },
     async update(listId, change) {
@@ -54,7 +50,27 @@ test("starting another list keeps the draft and reopening it restores the review
   assert.deepEqual((await actions.listSaved()).map(({ list }) => list), [second, reviewed])
   assert.deepEqual(await newActions().open(), second)
   assert.deepEqual(await actions.openSaved(first.id), reviewed)
-  assert.deepEqual(await newActions().open(), reviewed)
+  assert.deepEqual(await newActions().open(), second)
+})
+
+test("startup skips newer completed and archived lists and creates a draft only when needed", async () => {
+  const { actions, newActions } = setup()
+  const draft = await actions.open()
+  const next = await actions.newList()
+  const planned = await actions.addItem(next.id, "Pão", 1, 400)
+  await actions.startShopping(next.id)
+  await actions.setItemChecked(next.id, planned.items[0].id, true)
+  await actions.startReview(next.id)
+  await actions.complete(next.id, {})
+  const newest = await actions.newList()
+  await actions.archive(newest.id)
+
+  assert.deepEqual(await newActions().open(), draft)
+  await actions.archive(draft.id)
+  const [firstOpen, secondOpen] = await Promise.all([newActions().open(), newActions().open()])
+  assert.equal(firstOpen.status, "planning")
+  assert.deepEqual(firstOpen, secondOpen)
+  assert.equal((await actions.listSaved()).length, 4)
 })
 
 test("archiving retains a draft and restoring it resumes the same stage", async () => {

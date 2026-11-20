@@ -1,11 +1,11 @@
-import { ArchiveRestore, ArrowLeft, ArrowRight, FolderOpen, Plus, ShoppingBasket, WifiOff } from "lucide-react"
+import { ArchiveRestore, ArrowRight, Plus, ShoppingBasket, ShoppingCart } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
 import type { ShoppingListActions } from "../application/shopping-list-actions.ts"
 import type { SavedShoppingList } from "../application/shopping-list-repository.ts"
 import { ShoppingListError, type ShoppingList } from "../domain/shopping-list.ts"
-import { InlineError, ListEditor, PurchaseReceipt, PurchaseSummary, Review, Shopping } from "./components/shopping-flow.tsx"
-import { ArchivedList, SavedLists } from "./components/saved-lists.tsx"
+import { InlineError, ListEditor, PurchaseSummary, ReadOnlyReview, Review, Shopping } from "./components/shopping-flow.tsx"
+import { SavedLists } from "./components/saved-lists.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { cn } from "./lib/utils.ts"
 
@@ -21,7 +21,7 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   const [list, setList] = useState<ShoppingList | null>(null)
   const [showList, setShowList] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
-  const [viewedReceipt, setViewedReceipt] = useState<SavedShoppingList | null>(null)
+  const [viewedList, setViewedList] = useState<SavedShoppingList | null>(null)
   const [savedLists, setSavedLists] = useState<SavedShoppingList[] | null>(null)
   const [historyLoadError, setHistoryLoadError] = useState(false)
   const [loadError, setLoadError] = useState(false)
@@ -30,7 +30,6 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const heading = useRef<HTMLHeadingElement>(null)
   const {
-    offlineReady: [offlineReady],
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW()
@@ -85,15 +84,14 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   }
 
   const busy = Object.values(pending).some(Boolean)
-  const localReady = offlineReady || !!navigator.serviceWorker?.controller
   const flowProps = list ? { list, actions, run, pending, errors } : null
   const editingShoppingList = list?.status === "shopping" && showList
   const viewingList = list?.status === "planning" || editingShoppingList
   const stage = list && !list.archived && list.status !== "completed" ? screen[viewingList ? "planning" : list.status] : null
-  const receipt = viewedReceipt?.list ?? (list?.status === "completed" && !showHistory ? list : null)
-  const fullWidth = showHistory || receipt !== null || list?.archived || list?.status === "review"
+  const readOnlyList = viewedList?.list ?? (!showHistory && list && (list.archived || list.status === "completed") ? list : null)
+  const fullWidth = showHistory || readOnlyList !== null || list?.status === "review"
 
-  useEffect(() => { heading.current?.focus() }, [list?.id, list?.status, list?.archived, stage?.step, showHistory, viewedReceipt])
+  useEffect(() => { heading.current?.focus() }, [list?.id, list?.status, list?.archived, stage?.step, showHistory, viewedList])
 
   function loadHistory() {
     setSavedLists(null)
@@ -102,13 +100,10 @@ export function App({ actions }: { actions: ShoppingListActions }) {
     void queue.current.then(actions.listSaved).then(setSavedLists, () => setHistoryLoadError(true))
   }
 
-  function toggleHistory() {
-    if (viewedReceipt) {
-      setViewedReceipt(null)
-      return
-    }
-    if (!showHistory) loadHistory()
-    setShowHistory(!showHistory)
+  function openHistory() {
+    setViewedList(null)
+    setShowHistory(true)
+    loadHistory()
   }
 
   function switchList(action: () => Promise<ShoppingList>) {
@@ -116,7 +111,7 @@ export function App({ actions }: { actions: ShoppingListActions }) {
       setList(selected)
       setShowList(false)
       setShowHistory(false)
-      setViewedReceipt(null)
+      setViewedList(null)
       setErrors({})
     })
   }
@@ -157,23 +152,16 @@ export function App({ actions }: { actions: ShoppingListActions }) {
           <span className="text-base font-semibold tracking-tight sm:text-lg">Compra Simples</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {busy ? (
+          {busy && (
             <span role="status" className="text-xs font-medium text-muted-foreground">Salvando alterações…</span>
-          ) : list && localReady && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground">
-              <WifiOff aria-hidden="true" className="size-3.5" />
-              Pronto offline
-            </span>
           )}
-          {list && (
+          {list && (!showHistory || viewedList) && (
             <Button
               variant="outline"
               disabled={!!pending.history || !!pending.flow || !!pending.add}
-              aria-label={showHistory && !viewedReceipt ? "Voltar à lista atual" : undefined}
-              onClick={toggleHistory}
+              onClick={openHistory}
             >
-              {showHistory ? <ArrowLeft aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
-              {showHistory && !viewedReceipt ? "Voltar" : "Minhas listas"}
+              Minhas listas
             </Button>
           )}
         </div>
@@ -186,21 +174,26 @@ export function App({ actions }: { actions: ShoppingListActions }) {
             <Button variant="outline" disabled={busy} onClick={() => void applyUpdate()}>Atualizar</Button>
           </div>
         )}
-        {receipt ? (
+        {readOnlyList ? (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">
-                {viewedReceipt ? "Cupom da compra" : "Compra concluída"}
+                {viewedList || readOnlyList.archived ? "Revisar" : "Compra concluída"}
               </h1>
-              {!viewedReceipt && (
-                <Button variant="outline" disabled={!!pending.history} onClick={() => switchList(actions.newList)}>
-                  <Plus aria-hidden="true" />
-                  Nova lista
+              {readOnlyList.archived ? (
+                <Button disabled={!!pending.history} onClick={() => switchList(() => actions.restore(readOnlyList.id))}>
+                  <ArchiveRestore aria-hidden="true" />
+                  Restaurar
+                </Button>
+              ) : (
+                <Button disabled={!!pending.history} onClick={() => switchList(() => actions.buyAgain(readOnlyList))}>
+                  <ShoppingCart aria-hidden="true" />
+                  Comprar novamente
                 </Button>
               )}
             </div>
-            {!viewedReceipt && <InlineError message={errors.history} />}
-            <PurchaseReceipt list={receipt} date={receipt.completedAt ?? viewedReceipt?.createdAt} />
+            <InlineError message={errors.history} />
+            <ReadOnlyReview list={readOnlyList} date={readOnlyList.completedAt ?? viewedList?.createdAt} />
           </>
         ) : list && showHistory ? (
           <>
@@ -215,12 +208,10 @@ export function App({ actions }: { actions: ShoppingListActions }) {
             {savedLists ? (
               <SavedLists
                 entries={savedLists}
-                currentId={list.id}
                 busy={!!pending.history}
                 onOpen={id => switchList(() => actions.openSaved(id))}
                 onArchive={archiveList}
-                onViewReceipt={setViewedReceipt}
-                onBuyAgain={source => switchList(() => actions.buyAgain(source))}
+                onView={setViewedList}
               />
             ) : historyLoadError ? (
               <>
@@ -230,18 +221,6 @@ export function App({ actions }: { actions: ShoppingListActions }) {
             ) : (
               <p role="status" className="text-muted-foreground">Abrindo suas listas…</p>
             )}
-          </>
-        ) : list?.archived ? (
-          <>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Lista arquivada</h1>
-              <Button disabled={!!pending.history} onClick={() => switchList(() => actions.restore(list.id))}>
-                <ArchiveRestore aria-hidden="true" />
-                Restaurar rascunho
-              </Button>
-            </div>
-            <InlineError message={errors.history} />
-            <ArchivedList list={list} />
           </>
         ) : flowProps && stage ? (
           <>

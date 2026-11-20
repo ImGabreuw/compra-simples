@@ -3,11 +3,9 @@ import type { SavedShoppingList, ShoppingListRepository } from "../../applicatio
 const databaseName = "compra-simples"
 const storeName = "shopping-lists"
 const createdIndex = "created-at"
-const selectionKey = "current-list"
+const continueCursor = Symbol("continue cursor")
 
 type StoredList = SavedShoppingList & { id: string }
-// This record has no createdAt, so it stays out of the list history index.
-type Selection = { id: typeof selectionKey; listId: string }
 
 export function createIndexedDbShoppingListRepository(): ShoppingListRepository {
   let opening: Promise<IDBDatabase> | undefined
@@ -40,7 +38,7 @@ export function createIndexedDbShoppingListRepository(): ShoppingListRepository 
   async function transact<Read, Result>(
     mode: IDBTransactionMode,
     read: (store: IDBObjectStore) => IDBRequest<Read>,
-    apply: (value: Read, store: IDBObjectStore) => Result,
+    apply: (value: Read, store: IDBObjectStore) => Result | typeof continueCursor,
   ): Promise<Result> {
     const db = await connect()
     return new Promise((resolve, reject) => {
@@ -55,7 +53,8 @@ export function createIndexedDbShoppingListRepository(): ShoppingListRepository 
       const request = read(store)
       request.onsuccess = () => {
         try {
-          result = apply(request.result, store)
+          const value = apply(request.result, store)
+          if (value !== continueCursor) result = value
         } catch (error) {
           failure = error
           transaction.abort()
@@ -67,37 +66,32 @@ export function createIndexedDbShoppingListRepository(): ShoppingListRepository 
   const latest = (store: IDBObjectStore) => store.index(createdIndex).openCursor(null, "prev")
 
   return {
-    async getCurrent() {
-      const selection = await transact("readonly", store => store.get(selectionKey), value => value as Selection | undefined)
-      if (selection) {
-        const record = await transact("readonly", store => store.get(selection.listId), value => value as StoredList | undefined)
-        if (record) return record.list
-      }
-      return transact("readonly", latest, cursor => {
-        const record = cursor?.value as StoredList | undefined
-        return record?.list ?? null
-      })
-    },
     getAll() {
       return transact("readonly", store => store.index(createdIndex).getAll(), (records: StoredList[]) => (
         records.reverse().map(({ createdAt, list }) => ({ createdAt, list }))
       ))
     },
-    select(listId) {
-      return transact("readwrite", store => store.get(listId), (value, store) => {
+    get(listId) {
+      return transact("readonly", store => store.get(listId), value => {
         const record = value as StoredList | undefined
         if (!record?.list) throw new Error("Shopping list not found")
-        store.put({ id: selectionKey, listId } satisfies Selection)
         return record.list
       })
     },
     create(list, mode) {
+      let newestCreatedAt = 0
       return transact("readwrite", latest, (cursor, store) => {
-        const current = cursor?.value as StoredList | undefined
-        if (current && mode === "if-empty") return current.list
-        const createdAt = Math.max(Date.now(), (current?.createdAt ?? 0) + 1)
+        if (cursor) {
+          const record = cursor.value as StoredList
+          newestCreatedAt = Math.max(newestCreatedAt, record.createdAt)
+          if (mode === "reuse-draft") {
+            if (!record.list.archived && record.list.status !== "completed") return record.list
+            cursor.continue()
+            return continueCursor
+          }
+        }
+        const createdAt = Math.max(Date.now(), newestCreatedAt + 1)
         store.add({ id: list.id, createdAt, list } satisfies StoredList)
-        store.put({ id: selectionKey, listId: list.id } satisfies Selection)
         return list
       })
     },
