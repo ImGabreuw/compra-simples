@@ -3,6 +3,7 @@ export type ShoppingList = {
   status: "planning" | "shopping" | "review" | "completed"
   items: ShoppingItem[]
   archived?: boolean
+  completedAt?: number
 }
 
 export type ShoppingItem = {
@@ -29,11 +30,23 @@ export function addPlannedItem(
   desiredUnitPriceCents: number | null = null,
 ): ShoppingList {
   if (list.status !== "shopping") requireStatus(list, "planning")
-  requireQuantity(quantity)
-  requirePrice(desiredUnitPriceCents)
-  const updated = addItem(list, id, name, quantity, desiredUnitPriceCents)
+  const item = createPlannedItem(id, name, quantity, desiredUnitPriceCents)
+  const updated = { ...list, items: [...list.items, item] }
   getEstimatedTotals(updated)
   return updated
+}
+
+export function duplicateCompletedList(source: ShoppingList, id: string, newItemId: () => string): ShoppingList {
+  requireStatus(source, "completed")
+  const items = source.items.map(item => createPlannedItem(
+    newItemId(),
+    item.name,
+    item.plannedQuantity ?? item.purchasedQuantity ?? 1,
+    item.desiredUnitPriceCents ?? (item.plannedQuantity === null && item.checked ? item.unitPriceCents : null),
+  ))
+  const list = { ...createShoppingList(id), items }
+  getEstimatedTotals(list)
+  return list
 }
 
 export function setPlannedQuantity(list: ShoppingList, id: string, quantity: number): ShoppingList {
@@ -200,25 +213,23 @@ function changeItem(list: ShoppingList, id: string, change: (item: ShoppingItem)
   return { ...list, items: list.items.map(item => item.id === id ? change(item) : item) }
 }
 
-function addItem(
-  list: ShoppingList,
+function createPlannedItem(
   id: string,
   name: string,
   plannedQuantity: number,
-  desiredUnitPriceCents: number | null = null,
-) {
+  desiredUnitPriceCents: number | null,
+): ShoppingItem {
+  requireQuantity(plannedQuantity)
+  requirePrice(desiredUnitPriceCents)
   const trimmedName = name.trim()
   if (!trimmedName) throw new ShoppingListError("Informe o nome do produto.")
   return {
-    ...list,
-    items: [...list.items, {
-      id,
-      name: trimmedName,
-      plannedQuantity,
-      desiredUnitPriceCents,
-      checked: false,
-      purchasedQuantity: null,
-      unitPriceCents: null,
-    }],
+    id,
+    name: trimmedName,
+    plannedQuantity,
+    desiredUnitPriceCents,
+    checked: false,
+    purchasedQuantity: null,
+    unitPriceCents: null,
   }
 }

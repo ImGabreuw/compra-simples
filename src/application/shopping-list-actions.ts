@@ -2,6 +2,7 @@ import {
   addPlannedItem,
   completeShoppingList,
   createShoppingList,
+  duplicateCompletedList,
   removePlannedItem,
   resumeShopping,
   setDesiredUnitPrice,
@@ -30,6 +31,9 @@ export function createShoppingListActions(repository: ShoppingListRepository, ne
       return (await repository.getCurrent()) ?? repository.create(createShoppingList(newId()), "if-empty")
     },
     newList,
+    async buyAgain(list: ShoppingList) {
+      return repository.create(duplicateCompletedList(list, newId(), newId))
+    },
     listSaved: () => repository.getAll(),
     openSaved: (listId: string) => repository.select(listId),
     archive(listId: string) {
@@ -74,7 +78,7 @@ export function createShoppingListActions(repository: ShoppingListRepository, ne
           (current, [itemId, details]) => setPurchaseDetails(current, itemId, details),
           list,
         )
-        return completeShoppingList(reviewed)
+        return { ...completeShoppingList(reviewed), completedAt: Date.now() }
       })
     },
   }

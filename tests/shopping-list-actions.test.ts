@@ -88,5 +88,31 @@ test("a completed list stays available alongside drafts", async () => {
 
   assert.deepEqual(await actions.openSaved(list.id), completed)
   assert.equal(completed.status, "completed")
+  assert.ok(Number.isFinite(completed.completedAt))
   await assert.rejects(actions.archive(list.id), /já foi concluída/)
+})
+
+test("buying again opens a new editable list with the original plan", async () => {
+  const { actions, newActions } = setup()
+  const list = await actions.open()
+  await assert.rejects(actions.buyAgain(list), /nesta etapa/)
+  const planned = await actions.addItem(list.id, "Ovos", 12, 125)
+  const itemId = planned.items[0].id
+  await actions.addItem(list.id, "Café", 1)
+  await actions.startShopping(list.id)
+  await actions.setItemChecked(list.id, itemId, true)
+  await actions.startReview(list.id)
+  const completed = await actions.complete(list.id, { [itemId]: { quantity: 6, unitPriceCents: 100 } })
+
+  const copy = await actions.buyAgain(completed)
+  assert.notEqual(copy.id, completed.id)
+  assert.equal(copy.status, "planning")
+  assert.equal(copy.completedAt, undefined)
+  assert.deepEqual(copy.items.map(item => ({ ...item, id: undefined })), [
+    { id: undefined, name: "Ovos", plannedQuantity: 12, desiredUnitPriceCents: 125, checked: false, purchasedQuantity: null, unitPriceCents: null },
+    { id: undefined, name: "Café", plannedQuantity: 1, desiredUnitPriceCents: null, checked: false, purchasedQuantity: null, unitPriceCents: null },
+  ])
+  assert.ok(copy.items.every(item => completed.items.every(previous => previous.id !== item.id)))
+  assert.deepEqual(await newActions().open(), copy)
+  assert.deepEqual(await actions.openSaved(list.id), completed)
 })
