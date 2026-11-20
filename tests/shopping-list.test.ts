@@ -3,7 +3,7 @@ import { test } from "node:test"
 import {
   addPlannedItem, completeShoppingList, createShoppingList,
   getEstimatedTotals, getItemSubtotal, getPurchaseTotals, setDesiredUnitPrice, setItemChecked, setPlannedQuantity,
-  resumeShopping, setPurchaseDetails, setPurchasedQuantity, startReview, startShopping,
+  resumeShopping, setPurchaseDetails, startReview, startShopping,
 } from "../src/domain/shopping-list.ts"
 
 test("a planned item starts at one unit and trims its name", () => {
@@ -137,19 +137,21 @@ test("resuming from review keeps checkout edits and lets shopping continue", () 
   assert.deepEqual(list.items[0], reviewedItem)
   list = addPlannedItem(list, "coffee", "Café", 1, 2300)
   list = setItemChecked(list, "coffee", true)
-  list = setPurchasedQuantity(list, "eggs", 5)
-  assert.equal(list.items[0]?.plannedQuantity, 12)
-  assert.equal(list.items[0]?.purchasedQuantity, 5)
+  list = setPlannedQuantity(list, "eggs", 5)
+  list = setDesiredUnitPrice(list, "eggs", 150)
+  assert.equal(list.items[0]?.plannedQuantity, 5)
+  assert.equal(list.items[0]?.purchasedQuantity, 6)
+  assert.equal(list.items[0]?.desiredUnitPriceCents, 150)
   assert.equal(list.items[0]?.unitPriceCents, 125)
-  assert.equal(getPurchaseTotals(completeShoppingList(startReview(list))).totalCents, 2925)
+  assert.equal(getPurchaseTotals(completeShoppingList(startReview(list))).totalCents, 3050)
 })
 
-test("only checked items can have the quantity updated while shopping", () => {
-  const list = shoppingList()
-  assert.throws(() => setPurchasedQuantity(list, "eggs", 6), /como comprado/)
-  const checked = setItemChecked(list, "eggs", true)
-  assert.throws(() => setPurchasedQuantity(checked, "eggs", 0), /quantidade inteira/)
-  assert.equal(setPurchasedQuantity(checked, "eggs", 6).items[0]?.purchasedQuantity, 6)
+test("changing list quantity during shopping updates a checked item's default quantity", () => {
+  const checked = setItemChecked(shoppingList(), "eggs", true)
+  assert.throws(() => setPlannedQuantity(checked, "eggs", 0), /quantidade inteira/)
+  const updated = setPlannedQuantity(checked, "eggs", 6)
+  assert.equal(updated.items[0]?.plannedQuantity, 6)
+  assert.equal(updated.items[0]?.purchasedQuantity, 6)
 })
 
 test("zero is a valid paid price and removing a check excludes a previously entered amount", () => {
@@ -158,6 +160,21 @@ test("zero is a valid paid price and removing a check excludes a previously ente
   list = setPurchaseDetails(list, "rice", { quantity: 1, unitPriceCents: 699 })
   list = setItemChecked(list, "rice", false)
   assert.equal(getPurchaseTotals(completeShoppingList(list)).totalCents, 0)
+})
+
+test("a purchase needs a checked item and each checked item needs a price", () => {
+  let list = startReview(shoppingList())
+  assert.throws(() => completeShoppingList(list), /pelo menos um item/)
+
+  const shopping = setItemChecked(resumeShopping(list), "eggs", true)
+  assert.equal(shopping.items[0]?.checked, true)
+  assert.equal(shopping.items[0]?.unitPriceCents, null)
+  list = startReview(shopping)
+  assert.throws(() => completeShoppingList(list), /preço de todos/)
+
+  list = setPurchaseDetails(list, "eggs", { quantity: 1, unitPriceCents: 0 })
+  assert.throws(() => completeShoppingList(setItemChecked(list, "eggs", false)), /pelo menos um item/)
+  assert.equal(completeShoppingList(list).status, "completed")
 })
 
 test("planning, shopping and review enforce their entry conditions", () => {

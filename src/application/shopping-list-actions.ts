@@ -8,7 +8,6 @@ import {
   setItemChecked,
   setPlannedQuantity,
   setPurchaseDetails,
-  setPurchasedQuantity,
   startReview,
   startShopping,
 } from "../domain/shopping-list.ts"
@@ -46,9 +45,6 @@ export function createShoppingListActions(repository: ShoppingListRepository, ne
     },
     resumeShopping(listId: string) {
       return repository.update(listId, resumeShopping)
-    },
-    setPurchasedQuantity(listId: string, itemId: string, quantity: number) {
-      return repository.update(listId, list => setPurchasedQuantity(list, itemId, quantity))
     },
     savePurchaseDetails(listId: string, itemId: string, details: PurchaseDetails) {
       return repository.update(listId, list => setPurchaseDetails(list, itemId, details))

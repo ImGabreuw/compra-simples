@@ -36,10 +36,17 @@ export function addPlannedItem(
 }
 
 export function setPlannedQuantity(list: ShoppingList, id: string, quantity: number): ShoppingList {
-  requireStatus(list, "planning")
+  if (list.status !== "shopping") requireStatus(list, "planning")
   requireQuantity(quantity)
-  const updated = changeItem(list, id, item => ({ ...item, plannedQuantity: quantity }))
+  const updated = changeItem(list, id, item => ({
+    ...item,
+    plannedQuantity: quantity,
+    purchasedQuantity: item.purchasedQuantity !== null && item.purchasedQuantity === item.plannedQuantity
+      ? quantity
+      : item.purchasedQuantity,
+  }))
   getEstimatedTotals(updated)
+  getPurchaseTotals(updated)
   return updated
 }
 
@@ -49,7 +56,9 @@ export function setDesiredUnitPrice(list: ShoppingList, id: string, priceCents: 
   const updated = changeItem(list, id, item => ({
     ...item,
     desiredUnitPriceCents: priceCents,
-    unitPriceCents: list.status === "shopping" ? priceCents : item.unitPriceCents,
+    unitPriceCents: list.status === "shopping" && item.unitPriceCents === (item.desiredUnitPriceCents ?? null)
+      ? priceCents
+      : item.unitPriceCents,
   }))
   getEstimatedTotals(updated)
   getPurchaseTotals(updated)
@@ -96,12 +105,6 @@ export function resumeShopping(list: ShoppingList): ShoppingList {
   return { ...list, status: "shopping" }
 }
 
-export function setPurchasedQuantity(list: ShoppingList, id: string, quantity: number): ShoppingList {
-  requireStatus(list, "shopping")
-  requireQuantity(quantity)
-  return updateCheckedItem(list, id, { purchasedQuantity: quantity })
-}
-
 export type PurchaseDetails = { quantity: number; unitPriceCents: number | null }
 
 export function setPurchaseDetails(
@@ -112,17 +115,9 @@ export function setPurchaseDetails(
   requireStatus(list, "review")
   requireQuantity(quantity)
   requirePrice(unitPriceCents)
-  return updateCheckedItem(list, id, { purchasedQuantity: quantity, unitPriceCents })
-}
-
-function updateCheckedItem(
-  list: ShoppingList,
-  id: string,
-  changes: Partial<Pick<ShoppingItem, "purchasedQuantity" | "unitPriceCents">>,
-): ShoppingList {
   const updated = changeItem(list, id, item => {
     if (!item.checked) throw new ShoppingListError("Marque o item como comprado para editar.")
-    return { ...item, ...changes }
+    return { ...item, purchasedQuantity: quantity, unitPriceCents }
   })
   getPurchaseTotals(updated)
   return updated
@@ -174,6 +169,9 @@ export function getPurchaseTotals(list: ShoppingList) {
 
 export function completeShoppingList(list: ShoppingList): ShoppingList {
   requireStatus(list, "review")
+  if (!list.items.some(item => item.checked)) {
+    throw new ShoppingListError("Marque pelo menos um item para concluir.")
+  }
   if (getPurchaseTotals(list).pendingCount) {
     throw new ShoppingListError("Informe o preço de todos os itens comprados para concluir.")
   }

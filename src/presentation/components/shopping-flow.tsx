@@ -1,5 +1,5 @@
 import { CheckCircle2, ClipboardList, Plus, Trash2 } from "lucide-react"
-import type { ComponentProps, FormEvent } from "react"
+import { useState, type ComponentProps, type FormEvent } from "react"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
 import {
   getEstimatedItemSubtotal,
@@ -7,6 +7,7 @@ import {
   getItemSubtotal,
   getPurchaseTotals,
   ShoppingListError,
+  type PurchaseDetails,
   type ShoppingItem,
   type ShoppingList,
 } from "../../domain/shopping-list.ts"
@@ -24,8 +25,6 @@ export type FlowProps = {
   pending: Record<string, number>
   errors: Record<string, string>
 }
-
-export const reviewFormId = "receipt-review"
 
 const panel = "rounded-xl border border-border bg-card"
 const fieldGroup = "grid gap-1.5"
@@ -56,7 +55,7 @@ function PriceInput({ onBlur, ...props }: ComponentProps<typeof Input>) {
 }
 
 export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
-  const canEditExistingItems = list.status === "planning"
+  const canRemoveItems = list.status === "planning"
 
   async function addItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -108,7 +107,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
               <li key={item.id} className={cn(panel, "p-3.5 sm:px-5")}>
                 <div className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 break-words font-semibold">{item.name}</span>
-                  {canEditExistingItems && (
+                  {canRemoveItems && (
                     <Button
                       size="icon"
                       variant="ghost"
@@ -119,7 +118,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                       <Trash2 aria-hidden="true" />
                     </Button>
                   )}
-                  {!canEditExistingItems && item.checked && (
+                  {item.checked && (
                     <span className="shrink-0 text-sm font-medium text-muted-foreground">
                       Comprado
                     </span>
@@ -142,27 +141,22 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                     />
                   </div>
                   <div className={fieldGroup}>
-                    <Label htmlFor={canEditExistingItems ? quantityKey : undefined}>Un.</Label>
-                    {canEditExistingItems ? (
-                      <Input
-                        id={quantityKey}
-                        aria-label={`Quantidade na lista de ${item.name}`}
-                        type="number"
-                        min="1"
-                        step="1"
-                        defaultValue={item.plannedQuantity ?? 1}
-                        onBlur={event => {
-                          const quantity = Number(event.currentTarget.value)
-                          if (quantity !== item.plannedQuantity) {
-                            void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
-                          }
-                        }}
-                      />
-                    ) : (
-                      <p className="flex min-h-11 items-center text-sm tabular-nums text-muted-foreground">
-                        {item.plannedQuantity}
-                      </p>
-                    )}
+                    <Label htmlFor={quantityKey}>Un.</Label>
+                    <Input
+                      id={quantityKey}
+                      aria-label={`Quantidade na lista de ${item.name}`}
+                      aria-invalid={!!errors[key]}
+                      type="number"
+                      min="1"
+                      step="1"
+                      defaultValue={item.plannedQuantity ?? item.purchasedQuantity ?? 1}
+                      onBlur={event => {
+                        const quantity = Number(event.currentTarget.value)
+                        if (quantity !== (item.plannedQuantity ?? item.purchasedQuantity ?? 1) || errors[key]) {
+                          void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
+                        }
+                      }}
+                    />
                   </div>
                 </div>
                 {estimatedSubtotal !== null && (item.plannedQuantity ?? 0) > 1 && (
@@ -194,57 +188,30 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
     <ul className={itemList} aria-label="Produtos da compra">
       {list.items.map(item => {
         const key = `check-${item.id}`
-        const quantityKey = `bought-quantity-${item.id}`
         const id = `shopping-${item.id}`
-        const quantity = item.purchasedQuantity ?? item.plannedQuantity ?? 1
+        const quantity = (item.checked ? item.purchasedQuantity : item.plannedQuantity)
+          ?? item.plannedQuantity ?? item.purchasedQuantity ?? 1
         return (
           <li key={item.id} className={cn(panel, item.checked && "border-primary/20 bg-accent/75")}>
-            <div className="flex min-h-17 items-center gap-3.5 px-4 sm:px-5">
-              <Label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 py-3.5">
-                <Checkbox
-                  id={id}
-                  checked={item.checked}
-                  disabled={!!pending[key]}
-                  onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-base font-semibold">{item.name}</span>
-                  {item.desiredUnitPriceCents != null && (
-                    <span className="mt-1 block text-sm tabular-nums text-muted-foreground">
-                      <span className="sr-only">Preço de referência </span>
-                      {formatCurrency(item.desiredUnitPriceCents)} por un.
-                    </span>
-                  )}
-                </span>
-                {!item.checked && (
-                  <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{item.plannedQuantity ?? quantity} un.</span>
+            <Label htmlFor={id} className="flex min-h-17 cursor-pointer items-center gap-3.5 px-4 py-3.5 sm:px-5">
+              <Checkbox
+                id={id}
+                checked={item.checked}
+                disabled={!!pending[key]}
+                onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-base font-semibold">{item.name}</span>
+                {item.desiredUnitPriceCents != null && (
+                  <span className="mt-1 block text-sm tabular-nums text-muted-foreground">
+                    <span className="sr-only">Preço de referência </span>
+                    {formatCurrency(item.desiredUnitPriceCents)} por un.
+                  </span>
                 )}
-              </Label>
-              {item.checked && (
-                <div className="flex shrink-0 items-center gap-2">
-                  <Input
-                    id={quantityKey}
-                    className="w-16 bg-card px-2 tabular-nums"
-                    aria-label={`Quantidade comprada de ${item.name}`}
-                    aria-invalid={!!errors[quantityKey]}
-                    type="number"
-                    min="1"
-                    step="1"
-                    defaultValue={quantity}
-                    onBlur={event => {
-                      const value = Number(event.currentTarget.value)
-                      if (value !== quantity || errors[quantityKey]) {
-                        void run(quantityKey, () => actions.setPurchasedQuantity(list.id, item.id, value))
-                      }
-                    }}
-                  />
-                  <Label htmlFor={quantityKey} className="text-muted-foreground">un.</Label>
-                </div>
-              )}
-            </div>
-            {(errors[key] || errors[quantityKey]) && (
-              <div className="px-4 pb-3"><InlineError message={errors[key] || errors[quantityKey]} /></div>
-            )}
+              </span>
+              <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{quantity} un.</span>
+            </Label>
+            {errors[key] && <div className="px-4 pb-3"><InlineError message={errors[key]} /></div>}
           </li>
         )
       })}
@@ -252,14 +219,53 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
   )
 }
 
-function readDetails(data: FormData, itemId: string) {
+function readDetails(data: FormData, itemId: string): PurchaseDetails {
+  const quantity = Number(data.get(`quantity-${itemId}`))
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new ShoppingListError("Informe uma quantidade inteira maior que zero.")
+  }
   return {
-    quantity: Number(data.get(`quantity-${itemId}`)),
+    quantity,
     unitPriceCents: parsePrice(String(data.get(`price-${itemId}`) ?? "")),
   }
 }
 
 export function Review({ list, actions, run, pending, errors }: FlowProps) {
+  const [drafts, setDrafts] = useState<Record<string, PurchaseDetails | null>>({})
+  const items = list.items.map(item => {
+    const draft = drafts[item.id]
+    if (!item.checked || draft === undefined) return item
+    return { ...item, purchasedQuantity: draft?.quantity ?? null, unitPriceCents: draft?.unitPriceCents ?? null }
+  })
+  const checkedCount = items.filter(item => item.checked).length
+  const unboughtCount = items.length - checkedCount
+  const hasInvalidItem = items.some(item => item.checked && drafts[item.id] === null)
+  const checking = Object.entries(pending).some(([key, count]) => key.startsWith("check-") && count > 0)
+  let totals
+  let totalError
+  try {
+    totals = getPurchaseTotals({ ...list, items })
+  } catch (error) {
+    if (!(error instanceof ShoppingListError)) throw error
+    totalError = error.message
+  }
+
+  const missingPrices = totals?.pendingCount ?? 0
+  const waitingForItems = checkedCount === 0
+  const canComplete = !waitingForItems && !missingPrices && !totalError && !checking && !pending.flow
+
+  function previewItem(form: HTMLFormElement | null, itemId: string) {
+    if (!form) return
+    let details
+    try {
+      details = readDetails(new FormData(form), itemId)
+    } catch (error) {
+      if (!(error instanceof ShoppingListError)) throw error
+      details = null
+    }
+    setDrafts(current => ({ ...current, [itemId]: details }))
+  }
+
   function saveItem(form: HTMLFormElement | null, item: ShoppingItem) {
     if (!form) return
     const data = new FormData(form)
@@ -267,14 +273,23 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
     const unchanged = Number(data.get(`quantity-${item.id}`)) === item.purchasedQuantity
       && data.get(`price-${item.id}`) === priceForInput(item.unitPriceCents)
     if (unchanged && !errors[key]) return
-    void run(key, () => {
-      const details = readDetails(data, item.id)
-      return actions.savePurchaseDetails(list.id, item.id, details)
-    })
+    void run(key, () => actions.savePurchaseDetails(list.id, item.id, readDetails(data, item.id)))
+  }
+
+  async function toggleItem(item: ShoppingItem, checked: boolean) {
+    const saved = await run(`check-${item.id}`, () => actions.setItemChecked(list.id, item.id, checked))
+    if (saved && !checked) {
+      setDrafts(current => {
+        const next = { ...current }
+        delete next[item.id]
+        return next
+      })
+    }
   }
 
   function complete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!canComplete) return
     const data = new FormData(event.currentTarget)
     void run("flow", () => {
       const receipt = Object.fromEntries(
@@ -285,40 +300,45 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
   }
 
   return (
-    <form id={reviewFormId} onSubmit={complete}>
-      <ul className={itemList} aria-label="Itens da revisão">
-        {list.items.map(item => {
+    <form className={cn(panel, "max-w-2xl px-4 sm:px-6")} onSubmit={complete}>
+      <p className="py-4 text-base text-muted-foreground">Confira os preços e as unidades.</p>
+      <ul className="divide-y divide-dashed divide-border border-y border-dashed border-border" aria-label="Itens da revisão">
+        {items.map((item, index) => {
+          const savedItem = list.items[index]
           const checkKey = `check-${item.id}`
+          const receiptKey = `receipt-${item.id}`
           const checkboxId = `review-${item.id}`
           const qtyId = `quantity-${item.id}`
           const priceId = `price-${item.id}`
           const subtotal = getItemSubtotal(item)
           return (
-            <li key={item.id} className={cn(panel, "p-4 sm:p-5")}>
-              <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <li key={item.id} className="py-3.5">
+              <div className="flex items-start justify-between gap-3">
                 <p className="min-w-0 break-words pt-2 font-semibold">{item.name}</p>
-                <Label htmlFor={checkboxId} className="flex min-h-10 cursor-pointer items-center gap-2 pr-1">
+                <Label htmlFor={checkboxId} className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 pr-1">
                   <Checkbox
                     id={checkboxId}
                     aria-label={`${item.name} comprado`}
                     checked={item.checked}
-                    disabled={!!pending[checkKey]}
-                    onCheckedChange={checked => void run(checkKey, () => actions.setItemChecked(list.id, item.id, checked === true))}
+                    disabled={!!pending[checkKey] || !!pending.flow}
+                    onCheckedChange={checked => void toggleItem(item, checked === true)}
                   />
                   Comprado
                 </Label>
               </div>
               {item.checked && (
                 <>
-                  <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.25rem] gap-3">
+                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_5.25rem] gap-3">
                     <div className={fieldGroup}>
                       <Label htmlFor={priceId}>Preço por un.</Label>
                       <PriceInput
                         id={priceId}
                         name={priceId}
                         aria-label={`Preço unitário de ${item.name}`}
-                        defaultValue={priceForInput(item.unitPriceCents)}
-                        onBlur={event => saveItem(event.currentTarget.form, item)}
+                        defaultValue={priceForInput(savedItem.unitPriceCents)}
+                        required
+                        onChange={event => previewItem(event.currentTarget.form, item.id)}
+                        onBlur={event => saveItem(event.currentTarget.form, savedItem)}
                       />
                     </div>
                     <div className={fieldGroup}>
@@ -331,23 +351,52 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
                         min="1"
                         step="1"
                         required
-                        defaultValue={item.purchasedQuantity ?? 1}
-                        onBlur={event => saveItem(event.currentTarget.form, item)}
+                        defaultValue={savedItem.purchasedQuantity ?? 1}
+                        onChange={event => previewItem(event.currentTarget.form, item.id)}
+                        onBlur={event => saveItem(event.currentTarget.form, savedItem)}
                       />
                     </div>
                   </div>
-                  {subtotal !== null && (item.purchasedQuantity ?? 0) > 1 && (
-                    <p className="mt-3 text-right text-sm text-muted-foreground">
-                      Subtotal <span className="ml-1 font-semibold tabular-nums text-foreground">{formatCurrency(subtotal)}</span>
+                  {item.unitPriceCents !== null && subtotal !== null && Number.isSafeInteger(subtotal) && (
+                    <p className="mt-3 break-words text-base tabular-nums text-muted-foreground">
+                      {formatCurrency(item.unitPriceCents)} × {item.purchasedQuantity} un. ={" "}
+                      <span className="font-semibold text-foreground">{formatCurrency(subtotal)}</span>
                     </p>
                   )}
                 </>
               )}
-              <InlineError message={errors[checkKey] || errors[`receipt-${item.id}`]} />
+              <InlineError message={errors[checkKey] || (item.checked ? errors[receiptKey] : undefined)} />
             </li>
           )
         })}
       </ul>
+      <div className="py-4 sm:py-5">
+        <div>
+          {totals && checkedCount > 0 && (
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="font-medium">{missingPrices ? "Total parcial" : "Total da compra"}</p>
+              <p className="break-all text-2xl font-semibold tabular-nums">{formatCurrency(totals.totalCents)}</p>
+            </div>
+          )}
+          {unboughtCount > 0 && checkedCount > 0 && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {unboughtCount === 1 ? "1 item não comprado" : `${unboughtCount} itens não comprados`}
+            </p>
+          )}
+          <div id="review-completion-status" className="text-base text-muted-foreground" aria-live="polite">
+            {waitingForItems && <p>Marque pelo menos um item para concluir.</p>}
+            {missingPrices > 0 && !hasInvalidItem && (
+              <p className="mt-2">{missingPrices === 1 ? "1 item sem preço" : `${missingPrices} itens sem preço`}</p>
+            )}
+            {hasInvalidItem && <p className="mt-2">Confira os preços ou as quantidades dos itens marcados.</p>}
+            {totalError && <p>{totalError}</p>}
+          </div>
+        </div>
+        <Button type="submit" className="mt-4 w-full" disabled={!canComplete} aria-describedby="review-completion-status">
+          Concluir compra
+        </Button>
+        <InlineError message={errors.flow} />
+      </div>
     </form>
   )
 }
@@ -389,7 +438,6 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
   const totalItems = list.items.length
   const checkedCount = totalItems - unboughtCount
   const busy = Object.values(pending).some(Boolean)
-  const checking = Object.entries(pending).some(([key, count]) => key.startsWith("check-") && count > 0)
   const flow = (action: (id: string) => Promise<ShoppingList>) => void run("flow", () => action(list.id))
 
   if (list.status === "planning" || list.status === "shopping") {
@@ -403,7 +451,7 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
           {shopping ? `${checkedCount} de ${totalItems}` : listCount}
         </p>
         {shopping && <progress className="mt-4 block h-1.5 w-full accent-primary" value={checkedCount} max={totalItems} aria-label="Itens comprados" />}
-        {totalItems > 0 && <EstimatedTotal list={list} />}
+        {!shopping && totalItems > 0 && <EstimatedTotal list={list} />}
         <Button
           className="mt-5 w-full"
           disabled={!!pending.flow || !!pending.add || totalItems === 0}
@@ -416,7 +464,6 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
     )
   }
 
-  const reviewing = list.status === "review"
   return (
     <aside className={cn(panel, "p-4 sm:p-5 lg:sticky lg:top-6")}>
       <p className="text-sm font-medium text-muted-foreground">
@@ -428,21 +475,10 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
           {pendingCount === 1 ? "1 item sem preço" : `${pendingCount} itens sem preço`}
         </p>
       )}
-      {reviewing && unboughtCount > 0 && (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {unboughtCount === 1 ? "1 item não comprado" : `${unboughtCount} itens não comprados`}
-        </p>
-      )}
-      {reviewing ? (
-        <Button type="submit" form={reviewFormId} className="mt-5 w-full" disabled={!!pending.flow || checking}>
-          Concluir compra
-        </Button>
-      ) : (
-        <Button variant="outline" className="mt-5 w-full" disabled={busy} onClick={() => void run("flow", actions.newList)}>
-          <Plus aria-hidden="true" />
-          Nova lista
-        </Button>
-      )}
+      <Button variant="outline" className="mt-5 w-full" disabled={busy} onClick={() => void run("flow", actions.newList)}>
+        <Plus aria-hidden="true" />
+        Nova lista
+      </Button>
       <InlineError message={errors.flow} />
     </aside>
   )

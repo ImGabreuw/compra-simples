@@ -160,18 +160,21 @@ export function App({ actions }: { actions: ShoppingListActions }) {
               })}
             </ol>
             <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight outline-none sm:mb-7 sm:text-4xl">{stage.title}</h1>
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
-              <div>
-                {viewingList && <ListEditor {...flowProps} />}
-                {list?.status === "shopping" && !editingShoppingList && <Shopping {...flowProps} />}
-                {list?.status === "review" && <Review {...flowProps} />}
-                {list?.status === "completed" && <Completed list={list} />}
+            {list?.status === "review" ? (
+              <Review {...flowProps} />
+            ) : (
+              <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
+                <div>
+                  {viewingList && <ListEditor {...flowProps} />}
+                  {list?.status === "shopping" && !editingShoppingList && <Shopping {...flowProps} />}
+                  {list?.status === "completed" && <Completed list={list} />}
+                </div>
+                <PurchaseSummary
+                  {...flowProps}
+                  onResumeShopping={editingShoppingList ? () => setShowList(false) : undefined}
+                />
               </div>
-              <PurchaseSummary
-                {...flowProps}
-                onResumeShopping={editingShoppingList ? () => setShowList(false) : undefined}
-              />
-            </div>
+            )}
           </>
         ) : loadError ? (
           <div className="rounded-xl border border-border bg-card p-5">
