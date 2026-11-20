@@ -10,7 +10,7 @@ import { cn } from "./lib/utils.ts"
 const screen = {
   planning: { title: "Sua lista de compras", step: 0 },
   shopping: { title: "No supermercado", step: 1 },
-  review: { title: "Confira o cupom", step: 2 },
+  review: { title: "Revise a compra", step: 2 },
   completed: { title: "Compra concluída", step: 2 },
 }
 
@@ -88,6 +88,13 @@ export function App({ actions }: { actions: ShoppingListActions }) {
 
   useEffect(() => { heading.current?.focus() }, [list?.status, stage?.step])
 
+  function openShoppingStep(showItems: boolean) {
+    setShowList(showItems)
+    if (list?.status === "review") {
+      void run("flow", () => actions.resumeShopping(list.id))
+    }
+  }
+
   async function applyUpdate() {
     const registration = await navigator.serviceWorker.getRegistration()
     const waiting = registration?.waiting
@@ -130,15 +137,15 @@ export function App({ actions }: { actions: ShoppingListActions }) {
             <ol aria-label="Etapas da compra" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
               {steps.map((step, index) => {
                 const active = stage.step === index
-                const canSwitch = list?.status === "shopping" && !active && index < 2
+                const canSwitch = (list?.status === "shopping" || list?.status === "review") && !active && index < 2
                 return (
                   <li key={step} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
                     {index > 0 && <ArrowRight aria-hidden="true" className="size-3.5 opacity-65" />}
                     {canSwitch ? (
                       <button
                         type="button"
-                        disabled={!!pending.add}
-                        onClick={() => setShowList(index === 0)}
+                        disabled={!!pending.add || !!pending.flow}
+                        onClick={() => openShoppingStep(index === 0)}
                         className="min-h-11 rounded-full px-2.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
                       >
                         {step}

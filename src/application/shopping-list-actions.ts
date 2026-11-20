@@ -1,13 +1,14 @@
 import {
   addPlannedItem,
-  addReceiptItem,
   completeShoppingList,
   createShoppingList,
   removePlannedItem,
+  resumeShopping,
   setDesiredUnitPrice,
   setItemChecked,
   setPlannedQuantity,
   setPurchaseDetails,
+  setPurchasedQuantity,
   startReview,
   startShopping,
 } from "../domain/shopping-list.ts"
@@ -43,8 +44,11 @@ export function createShoppingListActions(repository: ShoppingListRepository, ne
     startReview(listId: string) {
       return repository.update(listId, startReview)
     },
-    addReceiptItem(listId: string, name: string) {
-      return repository.update(listId, list => addReceiptItem(list, newId(), name))
+    resumeShopping(listId: string) {
+      return repository.update(listId, resumeShopping)
+    },
+    setPurchasedQuantity(listId: string, itemId: string, quantity: number) {
+      return repository.update(listId, list => setPurchasedQuantity(list, itemId, quantity))
     },
     savePurchaseDetails(listId: string, itemId: string, details: PurchaseDetails) {
       return repository.update(listId, list => setPurchaseDetails(list, itemId, details))

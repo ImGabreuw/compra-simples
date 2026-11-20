@@ -91,9 +91,15 @@ export function startReview(list: ShoppingList): ShoppingList {
   return { ...list, status: "review" }
 }
 
-export function addReceiptItem(list: ShoppingList, id: string, name: string): ShoppingList {
+export function resumeShopping(list: ShoppingList): ShoppingList {
   requireStatus(list, "review")
-  return addItem(list, id, name, null)
+  return { ...list, status: "shopping" }
+}
+
+export function setPurchasedQuantity(list: ShoppingList, id: string, quantity: number): ShoppingList {
+  requireStatus(list, "shopping")
+  requireQuantity(quantity)
+  return updateCheckedItem(list, id, { purchasedQuantity: quantity })
 }
 
 export type PurchaseDetails = { quantity: number; unitPriceCents: number | null }
@@ -106,10 +112,17 @@ export function setPurchaseDetails(
   requireStatus(list, "review")
   requireQuantity(quantity)
   requirePrice(unitPriceCents)
+  return updateCheckedItem(list, id, { purchasedQuantity: quantity, unitPriceCents })
+}
 
+function updateCheckedItem(
+  list: ShoppingList,
+  id: string,
+  changes: Partial<Pick<ShoppingItem, "purchasedQuantity" | "unitPriceCents">>,
+): ShoppingList {
   const updated = changeItem(list, id, item => {
-    if (!item.checked) throw new ShoppingListError("Marque o item como comprado antes de informar o preço.")
-    return { ...item, purchasedQuantity: quantity, unitPriceCents }
+    if (!item.checked) throw new ShoppingListError("Marque o item como comprado para editar.")
+    return { ...item, ...changes }
   })
   getPurchaseTotals(updated)
   return updated
@@ -192,12 +205,11 @@ function addItem(
   list: ShoppingList,
   id: string,
   name: string,
-  plannedQuantity: number | null,
+  plannedQuantity: number,
   desiredUnitPriceCents: number | null = null,
 ) {
   const trimmedName = name.trim()
   if (!trimmedName) throw new ShoppingListError("Informe o nome do produto.")
-  const fromReceipt = plannedQuantity === null
   return {
     ...list,
     items: [...list.items, {
@@ -205,8 +217,8 @@ function addItem(
       name: trimmedName,
       plannedQuantity,
       desiredUnitPriceCents,
-      checked: fromReceipt,
-      purchasedQuantity: fromReceipt ? 1 : null,
+      checked: false,
+      purchasedQuantity: null,
       unitPriceCents: null,
     }],
   }

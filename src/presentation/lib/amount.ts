@@ -9,9 +9,7 @@ export function formatCurrency(cents: number) {
 }
 
 export function priceForInput(cents: number | null) {
-  if (cents === null) return ""
-  const units = Math.floor(cents / 100)
-  return `${units},${centFraction(cents)}`
+  return cents === null ? "" : formatCurrency(cents)
 }
 
 function centFraction(cents: number) {
@@ -19,9 +17,10 @@ function centFraction(cents: number) {
 }
 
 export function parsePrice(value: string): number | null {
-  const text = value.trim()
+  const text = value.trim().replace(/^R\$\s*/, "")
   if (!text) return null
-  const match = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(text)
+  const amount = /^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(text) ? text.replaceAll(".", "") : text
+  const match = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(amount)
   if (!match) throw new ShoppingListError("Informe um preço válido, como 1,25.")
   const cents = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"))
   if (!Number.isSafeInteger(cents)) throw new ShoppingListError("O preço ultrapassa o valor permitido.")

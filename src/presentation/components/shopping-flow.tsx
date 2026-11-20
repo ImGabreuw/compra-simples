@@ -1,11 +1,12 @@
 import { CheckCircle2, ClipboardList, Plus, Trash2 } from "lucide-react"
-import type { FormEvent } from "react"
+import type { ComponentProps, FormEvent } from "react"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
 import {
   getEstimatedItemSubtotal,
   getEstimatedTotals,
   getItemSubtotal,
   getPurchaseTotals,
+  ShoppingListError,
   type ShoppingItem,
   type ShoppingList,
 } from "../../domain/shopping-list.ts"
@@ -33,6 +34,25 @@ const itemList = "grid gap-2"
 export function InlineError({ message }: { message?: string }) {
   if (!message) return null
   return <p role="alert" className="mt-2 text-sm font-medium text-destructive">{message}</p>
+}
+
+function PriceInput({ onBlur, ...props }: ComponentProps<typeof Input>) {
+  return (
+    <Input
+      {...props}
+      inputMode="decimal"
+      placeholder={priceForInput(0)}
+      onBlur={event => {
+        const input = event.currentTarget
+        try {
+          input.value = priceForInput(parsePrice(input.value))
+        } catch (error) {
+          if (!(error instanceof ShoppingListError)) throw error
+        }
+        onBlur?.(event)
+      }}
+    />
+  )
 }
 
 export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
@@ -66,7 +86,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
           <div className="col-span-2 flex flex-wrap items-end gap-3">
             <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
               <Label htmlFor="desired-price">Preço por un. (opcional)</Label>
-              <Input id="desired-price" name="desired-price" inputMode="decimal" placeholder="0,00" />
+              <PriceInput id="desired-price" name="desired-price" />
             </div>
             <Button type="submit" disabled={!!pending.add}>
               <Plus aria-hidden="true" />
@@ -108,12 +128,10 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                 <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.25rem] items-end gap-3">
                   <div className={fieldGroup}>
                     <Label htmlFor={priceKey}>Preço</Label>
-                    <Input
+                    <PriceInput
                       id={priceKey}
                       aria-label={`Preço desejado por unidade de ${item.name}`}
                       aria-invalid={!!errors[priceKey]}
-                      inputMode="decimal"
-                      placeholder="0,00"
                       defaultValue={priceForInput(item.desiredUnitPriceCents ?? null)}
                       onBlur={event => {
                         const value = event.currentTarget.value
@@ -176,27 +194,57 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
     <ul className={itemList} aria-label="Produtos da compra">
       {list.items.map(item => {
         const key = `check-${item.id}`
+        const quantityKey = `bought-quantity-${item.id}`
         const id = `shopping-${item.id}`
+        const quantity = item.purchasedQuantity ?? item.plannedQuantity ?? 1
         return (
           <li key={item.id} className={cn(panel, item.checked && "border-primary/20 bg-accent/75")}>
-            <Label htmlFor={id} className="flex min-h-17 cursor-pointer items-center gap-3.5 px-4 py-3.5 sm:px-5">
-              <Checkbox
-                id={id}
-                checked={item.checked}
-                disabled={!!pending[key]}
-                onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block break-words text-base font-semibold">{item.name}</span>
-                {item.desiredUnitPriceCents != null && (
-                  <span className="mt-1 block text-sm text-muted-foreground">
-                    Desejado <span className="tabular-nums">{formatCurrency(item.desiredUnitPriceCents)}</span> por un.
-                  </span>
+            <div className="flex min-h-17 items-center gap-3.5 px-4 sm:px-5">
+              <Label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 py-3.5">
+                <Checkbox
+                  id={id}
+                  checked={item.checked}
+                  disabled={!!pending[key]}
+                  onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-base font-semibold">{item.name}</span>
+                  {item.desiredUnitPriceCents != null && (
+                    <span className="mt-1 block text-sm tabular-nums text-muted-foreground">
+                      <span className="sr-only">Preço de referência </span>
+                      {formatCurrency(item.desiredUnitPriceCents)} por un.
+                    </span>
+                  )}
+                </span>
+                {!item.checked && (
+                  <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{item.plannedQuantity ?? quantity} un.</span>
                 )}
-              </span>
-              <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{item.plannedQuantity} un.</span>
-            </Label>
-            {errors[key] && <div className="px-4 pb-3"><InlineError message={errors[key]} /></div>}
+              </Label>
+              {item.checked && (
+                <div className="flex shrink-0 items-center gap-2">
+                  <Input
+                    id={quantityKey}
+                    className="w-16 bg-card px-2 tabular-nums"
+                    aria-label={`Quantidade comprada de ${item.name}`}
+                    aria-invalid={!!errors[quantityKey]}
+                    type="number"
+                    min="1"
+                    step="1"
+                    defaultValue={quantity}
+                    onBlur={event => {
+                      const value = Number(event.currentTarget.value)
+                      if (value !== quantity || errors[quantityKey]) {
+                        void run(quantityKey, () => actions.setPurchasedQuantity(list.id, item.id, value))
+                      }
+                    }}
+                  />
+                  <Label htmlFor={quantityKey} className="text-muted-foreground">un.</Label>
+                </div>
+              )}
+            </div>
+            {(errors[key] || errors[quantityKey]) && (
+              <div className="px-4 pb-3"><InlineError message={errors[key] || errors[quantityKey]} /></div>
+            )}
           </li>
         )
       })}
@@ -236,103 +284,71 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
     })
   }
 
-  async function addExtra(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const name = String(new FormData(form).get("extra"))
-    if (await run("extra", () => actions.addReceiptItem(list.id, name))) form.reset()
-  }
-
   return (
-    <div className="grid gap-5">
-      <form id={reviewFormId} onSubmit={complete}>
-        <ul className={itemList} aria-label="Itens da revisão">
-          {list.items.map(item => {
-            const checkKey = `check-${item.id}`
-            const checkboxId = `review-${item.id}`
-            const qtyId = `quantity-${item.id}`
-            const priceId = `price-${item.id}`
-            const subtotal = getItemSubtotal(item)
-            return (
-              <li key={item.id} className={cn(panel, "p-4 sm:p-5")}>
-                <div className="flex flex-wrap items-start justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <p className="break-words font-semibold">{item.name}</p>
-                    <p className="mt-0.5 text-sm text-muted-foreground">
-                      {item.plannedQuantity === null ? "Extra do cupom" : `Planejado: ${item.plannedQuantity} un.`}
-                    </p>
-                  </div>
-                  <Label htmlFor={checkboxId} className="flex min-h-10 cursor-pointer items-center gap-2 pr-1">
-                    <Checkbox
-                      id={checkboxId}
-                      aria-label={`Comprado: ${item.name}`}
-                      checked={item.checked}
-                      disabled={!!pending[checkKey]}
-                      onCheckedChange={checked => void run(checkKey, () => actions.setItemChecked(list.id, item.id, checked === true))}
-                    />
-                    Comprado
-                  </Label>
-                </div>
-                {item.checked ? (
-                  <>
-                    <div className="mt-4 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
-                      <div className={fieldGroup}>
-                        <Label htmlFor={qtyId}>Qtd.</Label>
-                        <Input
-                          id={qtyId}
-                          name={qtyId}
-                          aria-label={`Quantidade comprada de ${item.name}`}
-                          type="number"
-                          min="1"
-                          step="1"
-                          required
-                          defaultValue={item.purchasedQuantity ?? 1}
-                          onBlur={event => saveItem(event.currentTarget.form, item)}
-                        />
-                      </div>
-                      <div className={fieldGroup}>
-                        <Label htmlFor={priceId}>Preço unitário</Label>
-                        <Input
-                          id={priceId}
-                          name={priceId}
-                          aria-label={`Preço unitário de ${item.name}`}
-                          inputMode="decimal"
-                          placeholder="0,00"
-                          defaultValue={priceForInput(item.unitPriceCents)}
-                          onBlur={event => saveItem(event.currentTarget.form, item)}
-                        />
-                      </div>
+    <form id={reviewFormId} onSubmit={complete}>
+      <ul className={itemList} aria-label="Itens da revisão">
+        {list.items.map(item => {
+          const checkKey = `check-${item.id}`
+          const checkboxId = `review-${item.id}`
+          const qtyId = `quantity-${item.id}`
+          const priceId = `price-${item.id}`
+          const subtotal = getItemSubtotal(item)
+          return (
+            <li key={item.id} className={cn(panel, "p-4 sm:p-5")}>
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
+                <p className="min-w-0 break-words pt-2 font-semibold">{item.name}</p>
+                <Label htmlFor={checkboxId} className="flex min-h-10 cursor-pointer items-center gap-2 pr-1">
+                  <Checkbox
+                    id={checkboxId}
+                    aria-label={`${item.name} comprado`}
+                    checked={item.checked}
+                    disabled={!!pending[checkKey]}
+                    onCheckedChange={checked => void run(checkKey, () => actions.setItemChecked(list.id, item.id, checked === true))}
+                  />
+                  Comprado
+                </Label>
+              </div>
+              {item.checked && (
+                <>
+                  <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.25rem] gap-3">
+                    <div className={fieldGroup}>
+                      <Label htmlFor={priceId}>Preço por un.</Label>
+                      <PriceInput
+                        id={priceId}
+                        name={priceId}
+                        aria-label={`Preço unitário de ${item.name}`}
+                        defaultValue={priceForInput(item.unitPriceCents)}
+                        onBlur={event => saveItem(event.currentTarget.form, item)}
+                      />
                     </div>
-                    {subtotal === null ? (
-                      <p className="mt-3 text-sm font-medium text-muted-foreground">Preço pendente</p>
-                    ) : (item.purchasedQuantity ?? 0) > 1 && (
-                      <p className="mt-3 text-right text-sm text-muted-foreground">
-                        Subtotal <span className="ml-1 font-semibold tabular-nums text-foreground">{formatCurrency(subtotal)}</span>
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p className="mt-3 text-sm font-medium text-muted-foreground">Não comprado</p>
-                )}
-                <InlineError message={errors[checkKey] ?? errors[`receipt-${item.id}`]} />
-              </li>
-            )
-          })}
-        </ul>
-      </form>
-
-      <form onSubmit={addExtra} className={cn(panel, "p-4 sm:p-5")}>
-        <Label htmlFor="extra-name">Item extra do cupom</Label>
-        <div className="mt-1.5 flex flex-wrap gap-2.5">
-          <Input id="extra-name" className="flex-1 basis-38" name="extra" placeholder="Nome do produto" required />
-          <Button type="submit" variant="outline" disabled={!!pending.extra}>
-            <Plus aria-hidden="true" />
-            Adicionar extra
-          </Button>
-        </div>
-        <InlineError message={errors.extra} />
-      </form>
-    </div>
+                    <div className={fieldGroup}>
+                      <Label htmlFor={qtyId}>Un.</Label>
+                      <Input
+                        id={qtyId}
+                        name={qtyId}
+                        aria-label={`Quantidade comprada de ${item.name}`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        required
+                        defaultValue={item.purchasedQuantity ?? 1}
+                        onBlur={event => saveItem(event.currentTarget.form, item)}
+                      />
+                    </div>
+                  </div>
+                  {subtotal !== null && (item.purchasedQuantity ?? 0) > 1 && (
+                    <p className="mt-3 text-right text-sm text-muted-foreground">
+                      Subtotal <span className="ml-1 font-semibold tabular-nums text-foreground">{formatCurrency(subtotal)}</span>
+                    </p>
+                  )}
+                </>
+              )}
+              <InlineError message={errors[checkKey] || errors[`receipt-${item.id}`]} />
+            </li>
+          )
+        })}
+      </ul>
+    </form>
   )
 }
 
@@ -404,7 +420,7 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
   return (
     <aside className={cn(panel, "p-4 sm:p-5 lg:sticky lg:top-6")}>
       <p className="text-sm font-medium text-muted-foreground">
-        {pendingCount ? "Total parcial" : reviewing ? "Total registrado" : "Total da compra"}
+        {pendingCount ? "Total parcial" : "Total da compra"}
       </p>
       <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{formatCurrency(totalCents)}</p>
       {pendingCount > 0 && (
@@ -414,7 +430,7 @@ export function PurchaseSummary({ list, actions, run, errors, pending, onResumeS
       )}
       {reviewing && unboughtCount > 0 && (
         <p className="mt-2 text-sm text-muted-foreground">
-          {unboughtCount === 1 ? "1 item fica por comprar." : `${unboughtCount} itens ficam por comprar.`}
+          {unboughtCount === 1 ? "1 item não comprado" : `${unboughtCount} itens não comprados`}
         </p>
       )}
       {reviewing ? (
@@ -442,7 +458,7 @@ function EstimatedTotal({ list }: { list: ShoppingList }) {
       <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{formatCurrency(totalCents)}</p>
       {pendingCount > 0 && (
         <p className="mt-1 text-sm text-muted-foreground">
-          {pendingCount === 1 ? "1 item sem preço desejado" : `${pendingCount} itens sem preço desejado`}
+          {pendingCount === 1 ? "1 item sem preço" : `${pendingCount} itens sem preço`}
         </p>
       )}
     </div>
