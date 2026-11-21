@@ -1,5 +1,6 @@
 import { ClipboardList, Plus, Trash2 } from "lucide-react"
-import { useState, type ComponentProps, type FormEvent } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
+import type { Analytics, ReviewBlocker } from "../../application/analytics.ts"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
 import {
   getEstimatedItemSubtotal,
@@ -21,6 +22,7 @@ import { Label } from "./ui/label.tsx"
 export type FlowProps = {
   list: ShoppingList
   actions: ShoppingListActions
+  analytics: Analytics
   run: (key: string, action: () => Promise<ShoppingList>) => Promise<boolean>
   pending: Record<string, number>
   errors: Record<string, string>
@@ -58,6 +60,8 @@ function PriceInput({ onBlur, ...props }: ComponentProps<typeof Input>) {
 
 export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
   const canRemoveItems = list.status === "planning"
+  const newQuantityEdited = useRef(false)
+  const editedQuantities = useRef(new Set<string>())
 
   async function addItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -66,8 +70,10 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
     const name = String(data.get("name"))
     const quantity = Number(data.get("quantity"))
     const desiredPrice = String(data.get("desired-price"))
-    if (await run("add", () => actions.addItem(list.id, name, quantity, parsePrice(desiredPrice)))) {
+    const quantitySource = !newQuantityEdited.current && quantity === 1 ? "default" : "entered"
+    if (await run("add", () => actions.addItem(list.id, name, quantity, parsePrice(desiredPrice), quantitySource))) {
       form.reset()
+      newQuantityEdited.current = false
       form.querySelector("input")?.focus()
     }
   }
@@ -82,7 +88,10 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
           </div>
           <div className={fieldGroup}>
             <Label htmlFor="product-quantity">Un.</Label>
-            <Input id="product-quantity" name="quantity" type="number" min="1" step="1" defaultValue="1" required />
+            <Input
+              id="product-quantity" name="quantity" type="number" min="1" step="1" defaultValue="1" required
+              onChange={() => { newQuantityEdited.current = true }}
+            />
           </div>
           <div className="col-span-2 flex flex-wrap items-end gap-3">
             <div className={cn(fieldGroup, "min-w-0 flex-1 basis-40")}>
@@ -152,9 +161,12 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                       min="1"
                       step="1"
                       defaultValue={item.plannedQuantity ?? item.purchasedQuantity ?? 1}
+                      onChange={() => editedQuantities.current.add(item.id)}
                       onBlur={event => {
                         const quantity = Number(event.currentTarget.value)
-                        if (quantity !== (item.plannedQuantity ?? item.purchasedQuantity ?? 1) || errors[key]) {
+                        const edited = editedQuantities.current.delete(item.id)
+                        if (quantity !== (item.plannedQuantity ?? item.purchasedQuantity ?? 1)
+                          || (edited && item.plannedQuantitySource !== "entered") || errors[key]) {
                           void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
                         }
                       }}
@@ -222,7 +234,7 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
   )
 }
 
-function readDetails(data: FormData, itemId: string): PurchaseDetails {
+function readDetails(data: FormData, itemId: string, priceEntered = false): PurchaseDetails {
   const quantity = Number(data.get(`quantity-${itemId}`))
   if (!Number.isSafeInteger(quantity) || quantity < 1) {
     throw new ShoppingListError("Informe uma quantidade inteira maior que zero.")
@@ -230,11 +242,14 @@ function readDetails(data: FormData, itemId: string): PurchaseDetails {
   return {
     quantity,
     unitPriceCents: parsePrice(String(data.get(`price-${itemId}`) ?? "")),
+    priceEntered,
   }
 }
 
-export function Review({ list, actions, run, pending, errors }: FlowProps) {
+export function Review({ list, actions, analytics, run, pending, errors }: FlowProps) {
   const [drafts, setDrafts] = useState<Record<string, PurchaseDetails | null>>({})
+  const editedPrices = useRef(new Set<string>())
+  const visibleBlockers = useRef(new Set<ReviewBlocker>())
   const items = list.items.map(item => {
     const draft = drafts[item.id]
     if (!item.checked || draft === undefined) return item
@@ -256,6 +271,19 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
   const missingPrices = totals?.pendingCount ?? 0
   const waitingForItems = checkedCount === 0
   const canComplete = !waitingForItems && !missingPrices && !totalError && !checking && !pending.flow
+  const invalidDetails = Boolean(hasInvalidItem || totalError)
+  const missingPriceShown = missingPrices > 0 && !hasInvalidItem
+
+  useEffect(() => {
+    const next = new Set<ReviewBlocker>()
+    if (waitingForItems) next.add("nothing_marked")
+    if (invalidDetails) next.add("invalid_details")
+    if (missingPriceShown) next.add("missing_price")
+    for (const reason of next) {
+      if (!visibleBlockers.current.has(reason)) analytics.track({ name: "review_blocker_shown", reason })
+    }
+    visibleBlockers.current = next
+  }, [analytics, invalidDetails, missingPriceShown, waitingForItems])
 
   function previewItem(form: HTMLFormElement | null, itemId: string) {
     if (!form) return
@@ -273,15 +301,18 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
     if (!form) return
     const data = new FormData(form)
     const key = `receipt-${item.id}`
+    const priceEntered = editedPrices.current.has(item.id)
     const unchanged = Number(data.get(`quantity-${item.id}`)) === item.purchasedQuantity
       && data.get(`price-${item.id}`) === priceForInput(item.unitPriceCents)
+      && (!priceEntered || item.unitPriceCents === null || item.unitPriceSource === "entered")
     if (unchanged && !errors[key]) return
-    void run(key, () => actions.savePurchaseDetails(list.id, item.id, readDetails(data, item.id)))
+    void run(key, () => actions.savePurchaseDetails(list.id, item.id, readDetails(data, item.id, priceEntered)))
   }
 
   async function toggleItem(item: ShoppingItem, checked: boolean) {
     const saved = await run(`check-${item.id}`, () => actions.setItemChecked(list.id, item.id, checked))
     if (saved && !checked) {
+      editedPrices.current.delete(item.id)
       setDrafts(current => {
         const next = { ...current }
         delete next[item.id]
@@ -296,7 +327,7 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
     const data = new FormData(event.currentTarget)
     void run("flow", () => {
       const receipt = Object.fromEntries(
-        list.items.filter(item => item.checked).map(item => [item.id, readDetails(data, item.id)]),
+        list.items.filter(item => item.checked).map(item => [item.id, readDetails(data, item.id, editedPrices.current.has(item.id))]),
       )
       return actions.complete(list.id, receipt)
     })
@@ -347,7 +378,10 @@ export function Review({ list, actions, run, pending, errors }: FlowProps) {
                       aria-label={`Preço unitário de ${item.name}`}
                       defaultValue={priceForInput(savedItem.unitPriceCents)}
                       required
-                      onChange={event => previewItem(event.currentTarget.form, item.id)}
+                      onChange={event => {
+                        editedPrices.current.add(item.id)
+                        previewItem(event.currentTarget.form, item.id)
+                      }}
                       onBlur={event => saveItem(event.currentTarget.form, savedItem)}
                     />
                   </div>

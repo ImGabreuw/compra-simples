@@ -1,6 +1,7 @@
 import { ArchiveRestore, ArrowRight, Plus, ShoppingBasket, ShoppingCart } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
+import type { Analytics, AnalyticsScreen } from "../application/analytics.ts"
 import type { ShoppingListActions } from "../application/shopping-list-actions.ts"
 import type { SavedShoppingList } from "../application/shopping-list-repository.ts"
 import { ShoppingListError, type ShoppingList } from "../domain/shopping-list.ts"
@@ -10,14 +11,14 @@ import { Button } from "./components/ui/button.tsx"
 import { cn } from "./lib/utils.ts"
 
 const screen = {
-  planning: { title: "Sua lista de compras", step: 0 },
-  shopping: { title: "No supermercado", step: 1 },
-  review: { title: "Revise a compra", step: 2 },
-}
+  planning: { title: "Sua lista de compras", step: 0, analyticsScreen: "list" },
+  shopping: { title: "No supermercado", step: 1, analyticsScreen: "shopping" },
+  review: { title: "Revise a compra", step: 2, analyticsScreen: "review" },
+} as const
 
 const steps = ["Lista", "Comprar", "Revisar"]
 
-export function App({ actions }: { actions: ShoppingListActions }) {
+export function App({ actions, analytics }: { actions: ShoppingListActions; analytics: Analytics }) {
   const [list, setList] = useState<ShoppingList | null>(null)
   const [showList, setShowList] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
@@ -29,6 +30,7 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const heading = useRef<HTMLHeadingElement>(null)
+  const lastEntry = useRef<{ screen: AnalyticsScreen; listId?: string } | null>(null)
   const {
     needRefresh: [needRefresh],
     updateServiceWorker,
@@ -70,6 +72,11 @@ export function App({ actions }: { actions: ShoppingListActions }) {
         setErrors(current => ({ ...current, [key]: "" }))
         return true
       } catch (error) {
+        analytics.track({
+          name: "shopping_action_failed",
+          screen: visibleScreen,
+          reason: error instanceof ShoppingListError ? "validation" : "storage",
+        })
         const message = error instanceof ShoppingListError
           ? error.message
           : "Não foi possível salvar a alteração. Tente novamente."
@@ -84,12 +91,22 @@ export function App({ actions }: { actions: ShoppingListActions }) {
   }
 
   const busy = Object.values(pending).some(Boolean)
-  const flowProps = list ? { list, actions, run, pending, errors } : null
+  const flowProps = list ? { list, actions, analytics, run, pending, errors } : null
   const editingShoppingList = list?.status === "shopping" && showList
   const viewingList = list?.status === "planning" || editingShoppingList
   const stage = list && !list.archived && list.status !== "completed" ? screen[viewingList ? "planning" : list.status] : null
   const readOnlyList = viewedList?.list ?? (!showHistory && list && (list.archived || list.status === "completed") ? list : null)
   const fullWidth = showHistory || readOnlyList !== null || list?.status === "review"
+  const visibleScreen = readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
+  const visibleListId = visibleScreen === "history" ? undefined : readOnlyList?.id ?? list?.id
+
+  useEffect(() => {
+    if (!visibleScreen) return
+    const previous = lastEntry.current
+    if (previous?.screen === visibleScreen && previous.listId === visibleListId) return
+    lastEntry.current = { screen: visibleScreen, listId: visibleListId }
+    analytics.track({ name: "shopping_stage_viewed", screen: visibleScreen, previousScreen: previous?.screen })
+  }, [analytics, visibleScreen, visibleListId])
 
   useEffect(() => { heading.current?.focus() }, [list?.id, list?.status, list?.archived, stage?.step, showHistory, viewedList])
 
@@ -114,6 +131,20 @@ export function App({ actions }: { actions: ShoppingListActions }) {
       setViewedList(null)
       setErrors({})
     })
+  }
+
+  function openSavedList(listId: string) {
+    switchList(async () => {
+      const selected = await actions.openSaved(listId)
+      const kind = selected.archived ? "archived" : selected.status === "completed" ? "completed" : "draft"
+      analytics.track({ name: "saved_list_opened", kind })
+      return selected
+    })
+  }
+
+  function viewSavedList(entry: SavedShoppingList) {
+    setViewedList(entry)
+    analytics.track({ name: "saved_list_opened", kind: entry.list.archived ? "archived" : "completed" })
   }
 
   function archiveList(listId: string) {
@@ -209,9 +240,9 @@ export function App({ actions }: { actions: ShoppingListActions }) {
               <SavedLists
                 entries={savedLists}
                 busy={!!pending.history}
-                onOpen={id => switchList(() => actions.openSaved(id))}
+                onOpen={openSavedList}
                 onArchive={archiveList}
-                onView={setViewedList}
+                onView={viewSavedList}
               />
             ) : historyLoadError ? (
               <>
