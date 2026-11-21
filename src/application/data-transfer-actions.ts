@@ -17,7 +17,7 @@ export const listTransferExample: PortableList = {
   ],
 }
 
-export const listTransferSchema = {
+const listTransferSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   type: "object",
   required: ["format", "version", "items"],
@@ -43,7 +43,11 @@ export const listTransferSchema = {
   },
 }
 
-export const listTransferPrompt = `Transcreva a lista da foto na mesma ordem. Responda apenas com JSON válido no formato ${JSON.stringify(listTransferExample)}. Use name para o produto. Inclua quantity somente para um número inteiro de unidades claramente escrito. Preserve medidas no nome, como "Arroz 5 kg". Inclua desiredUnitPriceCents apenas para um preço por unidade claramente indicado. R$ 25,90 vira 2590. Omita quantidades e preços incertos. Se o nome estiver ilegível, peça confirmação antes de gerar o JSON.`
+export const listTransferPrompt = [
+  'Transcreva a lista da foto na mesma ordem. Responda apenas com JSON válido, sem cercas de código, seguindo o JSON Schema abaixo. Use name para o produto. Inclua quantity somente para um número inteiro de unidades claramente escrito. Preserve medidas no nome, como "Arroz 5 kg". Inclua desiredUnitPriceCents apenas para um preço por unidade claramente indicado. R$ 25,90 vira 2590. Omita quantidades e preços incertos. Se o nome estiver ilegível, peça confirmação antes de gerar o JSON.',
+  `Exemplo de saída\n${JSON.stringify(listTransferExample, null, 2)}`,
+  `JSON Schema\n${JSON.stringify(listTransferSchema, null, 2)}`,
+].join("\n\n")
 
 export function createDataTransferActions(repository: BackupRepository, shopping: ShoppingListActions, newId: () => string) {
   return {
