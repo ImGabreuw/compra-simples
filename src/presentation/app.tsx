@@ -1,12 +1,15 @@
-import { ArchiveRestore, ArrowRight, Plus, ShoppingBasket, ShoppingCart } from "lucide-react"
+import { ArchiveRestore, ArrowRight, Download, Plus, ShoppingBasket, ShoppingCart } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
 import type { Analytics, AnalyticsScreen } from "../application/analytics.ts"
+import type { BackupMode, DatasetVersion } from "../application/data-backup.ts"
+import type { DataTransferActions } from "../application/data-transfer-actions.ts"
 import type { ShoppingListActions } from "../application/shopping-list-actions.ts"
 import type { SavedShoppingList } from "../application/shopping-list-repository.ts"
 import { ShoppingListError, type ShoppingList } from "../domain/shopping-list.ts"
 import { InlineError, ListEditor, PurchaseSummary, ReadOnlyReview, Review, Shopping } from "./components/shopping-flow.tsx"
 import { SavedLists } from "./components/saved-lists.tsx"
+import { DataTransfer, downloadData, transferErrorMessage } from "./components/data-transfer.tsx"
 import { Button } from "./components/ui/button.tsx"
 import { cn } from "./lib/utils.ts"
 
@@ -18,16 +21,28 @@ const screen = {
 
 const steps = ["Lista", "Comprar", "Revisar"]
 
-export function App({ actions, analytics }: { actions: ShoppingListActions; analytics: Analytics }) {
+type AppProps = {
+  actions: ShoppingListActions
+  analytics: Analytics
+  transfer: DataTransferActions
+  datasetRevision: number
+  startInHistory: boolean
+  onDatasetChanged: (version: DatasetVersion) => void
+}
+
+export function App({ actions, analytics, transfer, datasetRevision, startInHistory, onDatasetChanged }: AppProps) {
   const [list, setList] = useState<ShoppingList | null>(null)
   const [showList, setShowList] = useState(false)
-  const [showHistory, setShowHistory] = useState(false)
+  const [showHistory, setShowHistory] = useState(startInHistory)
   const [viewedList, setViewedList] = useState<SavedShoppingList | null>(null)
   const [savedLists, setSavedLists] = useState<SavedShoppingList[] | null>(null)
   const [historyLoadError, setHistoryLoadError] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [pending, setPending] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [transferPanel, setTransferPanel] = useState<"backup" | "list" | null>(null)
+  const [transferNotice, setTransferNotice] = useState(startInHistory ? "Dados restaurados." : "")
+  const [transferError, setTransferError] = useState("")
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const heading = useRef<HTMLHeadingElement>(null)
   const lastEntry = useRef<{ screen: AnalyticsScreen; listId?: string } | null>(null)
@@ -41,7 +56,7 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
     void actions.open().then(setList, () => setLoadError(true))
   }, [actions])
 
-  useEffect(() => { loadList() }, [loadList])
+  useEffect(() => { if (!startInHistory) loadList() }, [loadList, startInHistory])
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return
@@ -96,8 +111,9 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
   const viewingList = list?.status === "planning" || editingShoppingList
   const stage = list && !list.archived && list.status !== "completed" ? screen[viewingList ? "planning" : list.status] : null
   const readOnlyList = viewedList?.list ?? (!showHistory && list && (list.archived || list.status === "completed") ? list : null)
+  const exportTarget = !transferPanel && (readOnlyList ?? (!showHistory ? list : null))
   const fullWidth = showHistory || readOnlyList !== null || list?.status === "review"
-  const visibleScreen = readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
+  const visibleScreen = transferPanel ? undefined : readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
   const visibleListId = visibleScreen === "history" ? undefined : readOnlyList?.id ?? list?.id
 
   useEffect(() => {
@@ -110,17 +126,23 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
 
   useEffect(() => { heading.current?.focus() }, [list?.id, list?.status, list?.archived, stage?.step, showHistory, viewedList])
 
-  function loadHistory() {
+  const loadHistory = useCallback(() => {
     setSavedLists(null)
     setHistoryLoadError(false)
     setErrors(current => ({ ...current, history: "" }))
     void queue.current.then(actions.listSaved).then(setSavedLists, () => setHistoryLoadError(true))
-  }
+  }, [actions])
+
+  useEffect(() => {
+    if (showHistory && !viewedList && !transferPanel) loadHistory()
+  }, [datasetRevision, loadHistory, showHistory, transferPanel, viewedList])
 
   function openHistory() {
     setViewedList(null)
     setShowHistory(true)
-    loadHistory()
+    setTransferPanel(null)
+    setTransferError("")
+    setTransferNotice("")
   }
 
   function switchList(action: () => Promise<ShoppingList>) {
@@ -131,6 +153,38 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
       setViewedList(null)
       setErrors({})
     })
+  }
+
+  function openTransfer(panel: "backup" | "list") {
+    setTransferNotice("")
+    setTransferError("")
+    setTransferPanel(panel)
+  }
+
+  function importList(imported: ShoppingList) {
+    setList(imported)
+    setViewedList(null)
+    setShowList(false)
+    setShowHistory(false)
+    setTransferPanel(null)
+    setErrors({})
+    setTransferNotice("Lista importada.")
+  }
+
+  function importBackup(version: DatasetVersion, mode: BackupMode) {
+    setTransferPanel(null)
+    if (mode === "add") setTransferNotice("Backup importado.")
+    onDatasetChanged(version)
+  }
+
+  function exportList(target: ShoppingList) {
+    setTransferError("")
+    setTransferNotice("")
+    try {
+      downloadData("lista", transfer.exportShoppingList(target))
+    } catch (error) {
+      setTransferError(transferErrorMessage(error))
+    }
   }
 
   function openSavedList(listId: string) {
@@ -186,7 +240,13 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
           {busy && (
             <span role="status" className="text-xs font-medium text-muted-foreground">Salvando alterações…</span>
           )}
-          {list && (!showHistory || viewedList) && (
+          {exportTarget && exportTarget.items.length > 0 && (
+            <Button size="icon" variant="outline" aria-label="Exportar lista" title="Exportar lista"
+              disabled={busy} onClick={() => exportList(exportTarget)}>
+              <Download aria-hidden="true" />
+            </Button>
+          )}
+          {list && !transferPanel && (!showHistory || viewedList) && (
             <Button
               variant="outline"
               disabled={!!pending.history || !!pending.flow || !!pending.add}
@@ -205,7 +265,14 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
             <Button variant="outline" disabled={busy} onClick={() => void applyUpdate()}>Atualizar</Button>
           </div>
         )}
-        {readOnlyList ? (
+        {transferNotice && <p role="status" className="mb-3 text-sm">{transferNotice}</p>}
+        <InlineError message={transferError} />
+        {transferPanel ? (
+          <DataTransfer
+            key={transferPanel} mode={transferPanel} actions={transfer} close={() => setTransferPanel(null)}
+            onListImported={importList} onBackupImported={importBackup}
+          />
+        ) : readOnlyList ? (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">
@@ -226,7 +293,7 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
             <InlineError message={errors.history} />
             <ReadOnlyReview list={readOnlyList} date={readOnlyList.completedAt ?? viewedList?.createdAt} />
           </>
-        ) : list && showHistory ? (
+        ) : showHistory ? (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Minhas listas</h1>
@@ -234,6 +301,10 @@ export function App({ actions, analytics }: { actions: ShoppingListActions; anal
                 <Plus aria-hidden="true" />
                 Nova lista
               </Button>
+            </div>
+            <div className="mb-4 flex flex-wrap gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => openTransfer("backup")}>Backup dos dados</Button>
+              <Button variant="outline" disabled={busy} onClick={() => openTransfer("list")}>Importar lista</Button>
             </div>
             <InlineError message={errors.history} />
             {savedLists ? (
