@@ -1,6 +1,6 @@
 import {
-  Archive, ArchiveRestore, ClipboardList, Download, FolderOpen, Plus, ReceiptText,
-  RefreshCw, ShoppingBasket, ShoppingCart, Upload,
+  Archive, ArchiveRestore, ChevronRight, ClipboardList, DatabaseBackup, Download, FolderOpen, Plus,
+  ReceiptText, RefreshCw, Settings, ShoppingBasket, ShoppingCart, Upload,
 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
@@ -31,6 +31,8 @@ type AppProps = {
   onDatasetChanged: (version: DatasetVersion) => void
 }
 
+type Panel = "settings" | "backup" | "list"
+
 export function App({ actions, analytics, transfer, datasetRevision, startInHistory, onDatasetChanged }: AppProps) {
   const [list, setList] = useState<ShoppingList | null>(null)
   const [showList, setShowList] = useState(false)
@@ -41,7 +43,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   const [loadError, setLoadError] = useState(false)
   const [pending, setPending] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [transferPanel, setTransferPanel] = useState<"backup" | "list" | null>(null)
+  const [panel, setPanel] = useState<Panel | null>(null)
   const [transferPending, setTransferPending] = useState(false)
   const [transferNotice, setTransferNotice] = useState(startInHistory ? "Dados restaurados." : "")
   const [transferError, setTransferError] = useState("")
@@ -113,8 +115,8 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   const viewingList = list?.status === "planning" || editingShoppingList
   const stage = list && !list.archived && list.status !== "completed" ? screen[viewingList ? "planning" : list.status] : null
   const readOnlyList = viewedList?.list ?? (!showHistory && list && (list.archived || list.status === "completed") ? list : null)
-  const exportTarget = !transferPanel && (readOnlyList ?? (!showHistory ? list : null))
-  const visibleScreen = transferPanel ? undefined : readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
+  const exportTarget = !panel && (readOnlyList ?? (!showHistory ? list : null))
+  const visibleScreen = panel ? undefined : readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
   const visibleListId = visibleScreen === "history" ? undefined : readOnlyList?.id ?? list?.id
 
   useEffect(() => {
@@ -125,7 +127,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     analytics.track({ name: "shopping_stage_viewed", screen: visibleScreen, previousScreen: previous?.screen })
   }, [analytics, visibleScreen, visibleListId])
 
-  useEffect(() => { heading.current?.focus() }, [visibleListId, visibleScreen])
+  useEffect(() => { heading.current?.focus() }, [panel, visibleListId, visibleScreen])
 
   const loadHistory = useCallback(() => {
     setSavedLists(null)
@@ -135,13 +137,13 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   }, [actions])
 
   useEffect(() => {
-    if (showHistory && !viewedList && !transferPanel) loadHistory()
-  }, [datasetRevision, loadHistory, showHistory, transferPanel, viewedList])
+    if (showHistory && !viewedList && !panel) loadHistory()
+  }, [datasetRevision, loadHistory, panel, showHistory, viewedList])
 
   function openHistory() {
     setViewedList(null)
     setShowHistory(true)
-    setTransferPanel(null)
+    setPanel(null)
     setTransferError("")
     setTransferNotice("")
   }
@@ -156,10 +158,10 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     })
   }
 
-  function openTransfer(panel: "backup" | "list") {
+  function openPanel(next: Panel) {
     setTransferNotice("")
     setTransferError("")
-    setTransferPanel(panel)
+    setPanel(next)
   }
 
   function importList(imported: ShoppingList) {
@@ -167,13 +169,15 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     setViewedList(null)
     setShowList(false)
     setShowHistory(false)
-    setTransferPanel(null)
+    setPanel(null)
     setErrors({})
     setTransferNotice("Lista importada.")
   }
 
   function importBackup(version: DatasetVersion, mode: BackupMode) {
-    setTransferPanel(null)
+    setPanel(null)
+    setViewedList(null)
+    setShowHistory(true)
     if (mode === "add") setTransferNotice("Backup importado.")
     onDatasetChanged(version)
   }
@@ -272,11 +276,21 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
             </span>
             <span className="text-[0.9375rem] leading-tight font-bold tracking-[-0.035em] sm:text-base">Compra Simples</span>
           </button>
-          {busy && (
-            <span role="status" className="hidden text-xs font-medium text-muted-foreground sm:inline">
-              {transferPending ? "Processando…" : "Salvando…"}
-            </span>
-          )}
+          <div className="flex shrink-0 items-center gap-3">
+            {busy && (
+              <span role="status" className="hidden text-xs font-medium text-muted-foreground sm:inline">
+                {transferPending ? "Processando…" : "Salvando…"}
+              </span>
+            )}
+            <Button
+              size="icon" variant={panel === "settings" ? "secondary" : "ghost"}
+              aria-label="Configurações" title="Configurações"
+              aria-current={panel === "settings" ? "page" : undefined}
+              disabled={busy} onClick={() => openPanel("settings")}
+            >
+              <Settings aria-hidden="true" className="size-5" />
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -293,9 +307,32 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
           )}
           {transferNotice && <p role="status" className="mb-4 rounded-lg bg-accent px-3.5 py-2.5 text-sm font-medium text-accent-foreground">{transferNotice}</p>}
           <InlineError message={transferError} />
-          {transferPanel ? (
+          {panel === "settings" ? (
+            <>
+              <PageHeading title="Configurações" headingRef={heading} icon={Settings} />
+              <section className="surface" aria-labelledby="settings-data">
+                <h2 id="settings-data" className="border-b border-border px-4 py-3.5 font-semibold tracking-tight sm:px-5">Dados</h2>
+                <Button
+                  variant="ghost" disabled={busy} onClick={() => openPanel("backup")}
+                  aria-label="Backup dos dados" aria-describedby="settings-backup-description"
+                  className="h-auto min-h-18 w-full justify-start gap-3 rounded-t-none rounded-b-[1rem] px-4 py-3 text-left whitespace-normal sm:px-5"
+                >
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-primary">
+                    <DatabaseBackup aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">Backup dos dados</span>
+                    <span id="settings-backup-description" className="mt-0.5 block text-xs text-muted-foreground">
+                      Exportar ou importar listas e histórico
+                    </span>
+                  </span>
+                  <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+                </Button>
+              </section>
+            </>
+          ) : panel ? (
             <DataTransfer
-              key={transferPanel} mode={transferPanel} actions={transfer}
+              key={panel} mode={panel} actions={transfer}
               pending={transferPending} onPendingChange={setTransferPending}
               onListImported={importList} onBackupImported={importBackup}
             />
@@ -330,10 +367,10 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
                   Nova lista
                 </Button>
               </PageHeading>
-              <div className="mb-5 flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy} onClick={() => openTransfer("list")}><Upload aria-hidden="true" />Importar lista</Button>
-                <Button variant="outline" disabled={busy} onClick={() => openTransfer("backup")}><Download aria-hidden="true" />Backup dos dados</Button>
-              </div>
+              <Button variant="outline" className="mb-5 min-h-12 w-full" disabled={busy} onClick={() => openPanel("list")}>
+                <Upload aria-hidden="true" />
+                Importar lista
+              </Button>
               <InlineError message={errors.history} />
               {savedLists ? (
                 <SavedLists

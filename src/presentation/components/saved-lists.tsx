@@ -46,16 +46,18 @@ function SavedListCard({ entry, busy, onOpen, onArchive }: {
           {formatCurrency(totalCents)}
         </p>
       </div>
-      <div className="flex items-center justify-end sm:w-[5.5rem]">
+      <div className="flex items-center justify-end gap-1 sm:w-[6.5rem]">
         {onArchive && (
           <Button variant="ghost" size="icon" className="text-muted-foreground" disabled={busy}
             title="Arquivar" aria-label={`Arquivar lista de ${dateTime}`} onClick={onArchive}>
             <Archive aria-hidden="true" />
           </Button>
         )}
-        <Button variant="ghost" size="icon" className="text-primary" disabled={busy}
+        <Button variant="secondary" size="icon"
+          className="size-13 rounded-xl border border-primary/20 bg-accent text-primary hover:bg-primary hover:text-primary-foreground sm:size-14"
+          disabled={busy}
           title="Abrir lista" aria-label={`Abrir lista de ${dateTime}`} onClick={onOpen}>
-          <ArrowUpRight aria-hidden="true" />
+          <ArrowUpRight aria-hidden="true" className="size-5" strokeWidth={2} />
         </Button>
       </div>
     </li>
