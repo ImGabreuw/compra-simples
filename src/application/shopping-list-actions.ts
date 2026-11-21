@@ -36,7 +36,7 @@ export function createShoppingListActions(
     }
   }
 
-  function create(list: ShoppingList, name: "list_created" | "list_duplicated", mode?: "reuse-draft") {
+  function create(list: ShoppingList, name: "list_created" | "list_duplicated", mode?: "reuse-draft" | "import") {
     return repository.create(list, event(list, { name, list }), mode)
   }
 
@@ -80,6 +80,7 @@ export function createShoppingListActions(
   return {
     open: () => create(createShoppingList(newId()), "list_created", "reuse-draft"),
     newList: () => create(createShoppingList(newId()), "list_created"),
+    importDraft: (list: ShoppingList) => create(list, "list_created", "import"),
     async buyAgain(list: ShoppingList) {
       return create(duplicateCompletedList(list, newId(), newId), "list_duplicated")
     },

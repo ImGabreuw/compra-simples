@@ -7,7 +7,7 @@ export type ShoppingListChange = { list: ShoppingList; events: ShoppingEvent[] }
 export interface ShoppingListRepository {
   getAll(): Promise<SavedShoppingList[]>
   get(listId: string): Promise<ShoppingList>
-  create(list: ShoppingList, event: ShoppingEvent, mode?: "reuse-draft"): Promise<ShoppingList>
+  create(list: ShoppingList, event: ShoppingEvent, mode?: "reuse-draft" | "import"): Promise<ShoppingList>
   update(listId: string, mutate: (list: ShoppingList) => ShoppingListChange): Promise<ShoppingList>
   recordObservation(event: ShoppingEvent): Promise<void>
 }
