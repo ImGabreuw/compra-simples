@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronDown, Copy, DatabaseBackup, Download, ScanLine, Upload } from "lucide-react"
+import { ChevronDown, Copy, DatabaseBackup, Download, ScanLine, Upload } from "lucide-react"
 import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { StaleBackupPreview, type BackupMode, type DatasetVersion } from "../../application/data-backup.ts"
 import {
@@ -15,7 +15,8 @@ import { PageHeading } from "./workspace.tsx"
 type Props = {
   mode: "backup" | "list"
   actions: DataTransferActions
-  close: () => void
+  pending: boolean
+  onPendingChange: (pending: boolean) => void
   onListImported: (list: ShoppingList) => void
   onBackupImported: (version: DatasetVersion, mode: BackupMode) => void
 }
@@ -40,12 +41,11 @@ export function transferErrorMessage(error: unknown) {
   return "Não foi possível acessar os dados. Tente novamente."
 }
 
-export function DataTransfer({ mode, actions, close, onListImported, onBackupImported }: Props) {
+export function DataTransfer({ mode, actions, pending, onPendingChange, onListImported, onBackupImported }: Props) {
   const [pasted, setPasted] = useState("")
   const [backup, setBackup] = useState<BackupPreview | null>(null)
   const [draft, setDraft] = useState<ShoppingListPreview | null>(null)
   const [source, setSource] = useState("")
-  const [pending, setPending] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
@@ -61,14 +61,14 @@ export function DataTransfer({ mode, actions, close, onListImported, onBackupImp
     inFlight.current = true
     setError("")
     setMessage("")
-    setPending(true)
+    onPendingChange(true)
     try {
       await operation()
     } catch (failure) {
       setError(transferErrorMessage(failure))
     } finally {
       inFlight.current = false
-      setPending(false)
+      onPendingChange(false)
     }
   }
 
@@ -147,10 +147,6 @@ export function DataTransfer({ mode, actions, close, onListImported, onBackupImp
 
   return (
     <section aria-label={mode === "backup" ? "Backup dos dados" : "Importar lista"} aria-busy={pending}>
-      <Button variant="ghost" className="-ml-2 mb-3 px-2 text-muted-foreground" disabled={pending} onClick={close}>
-        <ChevronLeft aria-hidden="true" />
-        Minhas listas
-      </Button>
       <PageHeading
         title={mode === "backup" ? "Backup dos dados" : "Importar lista"}
         icon={mode === "backup" ? DatabaseBackup : Upload}

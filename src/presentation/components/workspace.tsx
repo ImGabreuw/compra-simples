@@ -1,4 +1,4 @@
-import { ChevronRight, ClipboardList, FolderOpen, House, ReceiptText, ShoppingCart, type LucideIcon } from "lucide-react"
+import { ChevronRight, ClipboardList, House, ReceiptText, ShoppingCart, type LucideIcon } from "lucide-react"
 import type { ReactNode, Ref } from "react"
 import { cn } from "../lib/utils.ts"
 
@@ -10,13 +10,10 @@ const steps = [
   { id: "review", label: "Revisar", icon: ReceiptText },
 ] as const
 
-export function WorkspaceNavigation({ active, inHistory, canOpen, openStep, openHistory, historyDisabled }: {
+export function WorkspaceNavigation({ active, canOpen, openStep }: {
   active?: PurchaseStep
-  inHistory: boolean
   canOpen: (step: PurchaseStep) => boolean
   openStep: (step: PurchaseStep) => void
-  openHistory: () => void
-  historyDisabled: boolean
 }) {
   return (
     <nav aria-label="Navegação principal" className="sticky top-[65px] z-20 border-b border-border bg-card lg:static lg:z-auto lg:border-r lg:border-b-0 lg:bg-transparent">
@@ -46,21 +43,6 @@ export function WorkspaceNavigation({ active, inHistory, canOpen, openStep, open
             </li>
           ))}
         </ol>
-        <div className="mt-5 hidden border-t border-border pt-5 lg:block">
-          <button
-            type="button"
-            aria-current={inHistory ? "page" : undefined}
-            disabled={historyDisabled}
-            onClick={openHistory}
-            className={cn(
-              "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-55",
-              inHistory ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            <FolderOpen aria-hidden="true" className="size-[17px] shrink-0" strokeWidth={1.9} />
-            Minhas listas
-          </button>
-        </div>
       </div>
     </nav>
   )

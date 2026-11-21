@@ -42,6 +42,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   const [pending, setPending] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [transferPanel, setTransferPanel] = useState<"backup" | "list" | null>(null)
+  const [transferPending, setTransferPending] = useState(false)
   const [transferNotice, setTransferNotice] = useState(startInHistory ? "Dados restaurados." : "")
   const [transferError, setTransferError] = useState("")
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -106,7 +107,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     return next
   }
 
-  const busy = Object.values(pending).some(Boolean)
+  const busy = transferPending || Object.values(pending).some(Boolean)
   const flowProps = list ? { list, actions, analytics, run, pending, errors } : null
   const editingShoppingList = list?.status === "shopping" && showList
   const viewingList = list?.status === "planning" || editingShoppingList
@@ -262,38 +263,33 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     <div className="min-h-dvh">
       <header className="sticky top-0 z-30 border-b border-border bg-card">
         <div className="workspace-width flex min-h-16 items-center justify-between gap-2.5 px-4 sm:px-7 lg:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            className="-ml-1 flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl px-1 pr-2 text-left transition-colors enabled:hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-70"
+            aria-label="Compra Simples, abrir Minhas listas"
+            aria-current={visibleScreen === "history" ? "page" : undefined}
+            title="Minhas listas"
+            disabled={busy}
+            onClick={openHistory}
+          >
             <span className="grid size-9 shrink-0 place-items-center rounded-[0.65rem] bg-primary text-primary-foreground shadow-sm">
               <ShoppingBasket aria-hidden="true" className="size-[19px]" strokeWidth={1.85} />
             </span>
             <span className="text-[0.9375rem] leading-tight font-bold tracking-[-0.035em] sm:text-base">Compra Simples</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-3">
-            {busy && <span role="status" className="hidden text-xs font-medium text-muted-foreground sm:inline">Salvando…</span>}
-            {!transferPanel && (
-              <Button
-                variant={showHistory && !viewedList ? "secondary" : "outline"}
-                className="px-2.5 sm:px-3 lg:hidden"
-                aria-current={showHistory && !viewedList ? "page" : undefined}
-                disabled={busy}
-                onClick={openHistory}
-              >
-                <FolderOpen aria-hidden="true" />
-                Minhas listas
-              </Button>
-            )}
-          </div>
+          </button>
+          {busy && (
+            <span role="status" className="hidden text-xs font-medium text-muted-foreground sm:inline">
+              {transferPending ? "Processando…" : "Salvando…"}
+            </span>
+          )}
         </div>
       </header>
 
       <div className="workspace-width lg:grid lg:min-h-[calc(100dvh-65px)] lg:grid-cols-[12.75rem_minmax(0,1fr)]">
         <WorkspaceNavigation
           active={activeStep}
-          inHistory={showHistory}
           canOpen={canOpenStep}
           openStep={openStep}
-          openHistory={openHistory}
-          historyDisabled={busy || transferPanel !== null}
         />
         <main aria-busy={busy} className="workspace-content">
           {needRefresh && (
@@ -306,7 +302,8 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
           <InlineError message={transferError} />
           {transferPanel ? (
             <DataTransfer
-              key={transferPanel} mode={transferPanel} actions={transfer} close={() => setTransferPanel(null)}
+              key={transferPanel} mode={transferPanel} actions={transfer}
+              pending={transferPending} onPendingChange={setTransferPending}
               onListImported={importList} onBackupImported={importBackup}
             />
           ) : readOnlyList ? (
