@@ -1,4 +1,7 @@
-import { ArchiveRestore, ArrowRight, Download, Plus, ShoppingBasket, ShoppingCart } from "lucide-react"
+import {
+  Archive, ArchiveRestore, ChevronRight, ClipboardList, DatabaseBackup, Download, FolderOpen, Plus,
+  ReceiptText, RefreshCw, Settings, ShoppingBasket, ShoppingCart, Upload,
+} from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRegisterSW } from "virtual:pwa-register/react"
 import type { Analytics, AnalyticsScreen } from "../application/analytics.ts"
@@ -11,15 +14,13 @@ import { InlineError, ListEditor, PurchaseSummary, ReadOnlyReview, Review, Shopp
 import { SavedLists } from "./components/saved-lists.tsx"
 import { DataTransfer, downloadData, transferErrorMessage } from "./components/data-transfer.tsx"
 import { Button } from "./components/ui/button.tsx"
-import { cn } from "./lib/utils.ts"
+import { PageHeading, WorkspaceNavigation, type PurchaseStep } from "./components/workspace.tsx"
 
 const screen = {
-  planning: { title: "Sua lista de compras", step: 0, analyticsScreen: "list" },
-  shopping: { title: "No supermercado", step: 1, analyticsScreen: "shopping" },
-  review: { title: "Revise a compra", step: 2, analyticsScreen: "review" },
+  planning: { title: "Lista de compras", description: "Adicione seus produtos e estime o gasto.", analyticsScreen: "list" },
+  shopping: { title: "No supermercado", description: "Toque nos produtos que colocou no carrinho.", analyticsScreen: "shopping" },
+  review: { title: "Revise a compra", description: "Confira os preços e as quantidades antes de concluir.", analyticsScreen: "review" },
 } as const
-
-const steps = ["Lista", "Comprar", "Revisar"]
 
 type AppProps = {
   actions: ShoppingListActions
@@ -29,6 +30,8 @@ type AppProps = {
   startInHistory: boolean
   onDatasetChanged: (version: DatasetVersion) => void
 }
+
+type Panel = "settings" | "backup" | "list"
 
 export function App({ actions, analytics, transfer, datasetRevision, startInHistory, onDatasetChanged }: AppProps) {
   const [list, setList] = useState<ShoppingList | null>(null)
@@ -40,7 +43,8 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   const [loadError, setLoadError] = useState(false)
   const [pending, setPending] = useState<Record<string, number>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [transferPanel, setTransferPanel] = useState<"backup" | "list" | null>(null)
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [transferPending, setTransferPending] = useState(false)
   const [transferNotice, setTransferNotice] = useState(startInHistory ? "Dados restaurados." : "")
   const [transferError, setTransferError] = useState("")
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -105,15 +109,14 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     return next
   }
 
-  const busy = Object.values(pending).some(Boolean)
+  const busy = transferPending || Object.values(pending).some(Boolean)
   const flowProps = list ? { list, actions, analytics, run, pending, errors } : null
   const editingShoppingList = list?.status === "shopping" && showList
   const viewingList = list?.status === "planning" || editingShoppingList
   const stage = list && !list.archived && list.status !== "completed" ? screen[viewingList ? "planning" : list.status] : null
   const readOnlyList = viewedList?.list ?? (!showHistory && list && (list.archived || list.status === "completed") ? list : null)
-  const exportTarget = !transferPanel && (readOnlyList ?? (!showHistory ? list : null))
-  const fullWidth = showHistory || readOnlyList !== null || list?.status === "review"
-  const visibleScreen = transferPanel ? undefined : readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
+  const exportTarget = !panel && (readOnlyList ?? (!showHistory ? list : null))
+  const visibleScreen = panel ? undefined : readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
   const visibleListId = visibleScreen === "history" ? undefined : readOnlyList?.id ?? list?.id
 
   useEffect(() => {
@@ -124,7 +127,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     analytics.track({ name: "shopping_stage_viewed", screen: visibleScreen, previousScreen: previous?.screen })
   }, [analytics, visibleScreen, visibleListId])
 
-  useEffect(() => { heading.current?.focus() }, [list?.id, list?.status, list?.archived, stage?.step, showHistory, viewedList])
+  useEffect(() => { heading.current?.focus() }, [panel, visibleListId, visibleScreen])
 
   const loadHistory = useCallback(() => {
     setSavedLists(null)
@@ -134,13 +137,13 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   }, [actions])
 
   useEffect(() => {
-    if (showHistory && !viewedList && !transferPanel) loadHistory()
-  }, [datasetRevision, loadHistory, showHistory, transferPanel, viewedList])
+    if (showHistory && !viewedList && !panel) loadHistory()
+  }, [datasetRevision, loadHistory, panel, showHistory, viewedList])
 
   function openHistory() {
     setViewedList(null)
     setShowHistory(true)
-    setTransferPanel(null)
+    setPanel(null)
     setTransferError("")
     setTransferNotice("")
   }
@@ -155,10 +158,10 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     })
   }
 
-  function openTransfer(panel: "backup" | "list") {
+  function openPanel(next: Panel) {
     setTransferNotice("")
     setTransferError("")
-    setTransferPanel(panel)
+    setPanel(next)
   }
 
   function importList(imported: ShoppingList) {
@@ -166,13 +169,15 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     setViewedList(null)
     setShowList(false)
     setShowHistory(false)
-    setTransferPanel(null)
+    setPanel(null)
     setErrors({})
     setTransferNotice("Lista importada.")
   }
 
   function importBackup(version: DatasetVersion, mode: BackupMode) {
-    setTransferPanel(null)
+    setPanel(null)
+    setViewedList(null)
+    setShowHistory(true)
     if (mode === "add") setTransferNotice("Backup importado.")
     onDatasetChanged(version)
   }
@@ -209,10 +214,28 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     })
   }
 
-  function openShoppingStep(showItems: boolean) {
-    setShowList(showItems)
-    if (list?.status === "review") {
+  const activeStep = visibleScreen === "list" || visibleScreen === "shopping" || visibleScreen === "review"
+    ? visibleScreen
+    : undefined
+
+  function canOpenStep(step: PurchaseStep) {
+    if (!activeStep || !list || busy) return false
+    if (step === "list") return true
+    if (step === "shopping") return list.items.length > 0
+    return list.status === "shopping" || list.status === "review"
+  }
+
+  function openStep(step: PurchaseStep) {
+    if (!list || !canOpenStep(step)) return
+    setTransferError("")
+    setTransferNotice("")
+    setShowList(step === "list" && list.status !== "planning")
+    if (list.status === "review" && step !== "review") {
       void run("flow", () => actions.resumeShopping(list.id))
+    } else if (step === "shopping" && list.status === "planning") {
+      void run("flow", () => actions.startShopping(list.id))
+    } else if (step === "review" && list.status === "shopping") {
+      void run("flow", () => actions.startReview(list.id))
     }
   }
 
@@ -227,155 +250,175 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     await updateServiceWorker(true)
   }
 
+  const exportButton = exportTarget && exportTarget.items.length > 0 && (
+    <Button variant="outline" aria-label="Exportar lista" title="Exportar lista"
+      className="w-11 px-0 sm:w-auto sm:px-3" disabled={busy} onClick={() => exportList(exportTarget)}>
+      <Download aria-hidden="true" />
+      <span className="hidden sm:inline">Exportar</span>
+    </Button>
+  )
+
   return (
-    <div className={cn("mx-auto min-h-screen w-full px-4 pb-10 sm:px-7 lg:px-10", !fullWidth && "max-w-5xl")}>
-      <header className="flex min-h-21 flex-wrap items-center justify-between gap-3 border-b border-border py-4">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
-            <ShoppingBasket aria-hidden="true" className="size-5" strokeWidth={1.8} />
-          </span>
-          <span className="text-base font-semibold tracking-tight sm:text-lg">Compra Simples</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {busy && (
-            <span role="status" className="text-xs font-medium text-muted-foreground">Salvando alterações…</span>
-          )}
-          {exportTarget && exportTarget.items.length > 0 && (
-            <Button size="icon" variant="outline" aria-label="Exportar lista" title="Exportar lista"
-              disabled={busy} onClick={() => exportList(exportTarget)}>
-              <Download aria-hidden="true" />
-            </Button>
-          )}
-          {list && !transferPanel && (!showHistory || viewedList) && (
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-30 border-b border-border bg-card">
+        <div className="workspace-width flex min-h-16 items-center justify-between gap-2.5 px-4 sm:px-7 lg:px-5">
+          <button
+            type="button"
+            className="-ml-1 flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl px-1 pr-2 text-left transition-colors enabled:hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-70"
+            aria-label="Compra Simples, abrir Minhas listas"
+            aria-current={visibleScreen === "history" ? "page" : undefined}
+            title="Minhas listas"
+            disabled={busy}
+            onClick={openHistory}
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-[0.65rem] bg-primary text-primary-foreground shadow-sm">
+              <ShoppingBasket aria-hidden="true" className="size-[19px]" strokeWidth={1.85} />
+            </span>
+            <span className="text-[0.9375rem] leading-tight font-bold tracking-[-0.035em] sm:text-base">Compra Simples</span>
+          </button>
+          <div className="flex shrink-0 items-center gap-3">
+            {busy && (
+              <span role="status" className="hidden text-xs font-medium text-muted-foreground sm:inline">
+                {transferPending ? "Processando…" : "Salvando…"}
+              </span>
+            )}
             <Button
-              variant="outline"
-              disabled={!!pending.history || !!pending.flow || !!pending.add}
-              onClick={openHistory}
+              size="icon" variant={panel === "settings" ? "secondary" : "ghost"}
+              aria-label="Configurações" title="Configurações"
+              aria-current={panel === "settings" ? "page" : undefined}
+              disabled={busy} onClick={() => openPanel("settings")}
             >
-              Minhas listas
+              <Settings aria-hidden="true" className="size-5" />
             </Button>
-          )}
+          </div>
         </div>
       </header>
 
-      <main aria-busy={busy} className="pt-6 sm:pt-9">
-        {needRefresh && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
-            <p className="text-sm">Uma nova versão está disponível.</p>
-            <Button variant="outline" disabled={busy} onClick={() => void applyUpdate()}>Atualizar</Button>
-          </div>
-        )}
-        {transferNotice && <p role="status" className="mb-3 text-sm">{transferNotice}</p>}
-        <InlineError message={transferError} />
-        {transferPanel ? (
-          <DataTransfer
-            key={transferPanel} mode={transferPanel} actions={transfer} close={() => setTransferPanel(null)}
-            onListImported={importList} onBackupImported={importBackup}
-          />
-        ) : readOnlyList ? (
-          <>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">
-                {viewedList || readOnlyList.archived ? "Revisar" : "Compra concluída"}
-              </h1>
-              {readOnlyList.archived ? (
-                <Button disabled={!!pending.history} onClick={() => switchList(() => actions.restore(readOnlyList.id))}>
-                  <ArchiveRestore aria-hidden="true" />
-                  Restaurar
-                </Button>
-              ) : (
-                <Button disabled={!!pending.history} onClick={() => switchList(() => actions.buyAgain(readOnlyList))}>
-                  <ShoppingCart aria-hidden="true" />
-                  Comprar novamente
-                </Button>
-              )}
+      <div className={activeStep
+        ? "workspace-width lg:grid lg:min-h-[calc(100dvh-65px)] lg:grid-cols-[12.75rem_minmax(0,1fr)]"
+        : "workspace-width"}>
+        {activeStep && <WorkspaceNavigation active={activeStep} canOpen={canOpenStep} openStep={openStep} />}
+        <main aria-busy={busy} className="workspace-content">
+          {needRefresh && (
+            <div className="surface mb-5 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <p className="flex items-center gap-2 text-sm"><RefreshCw aria-hidden="true" className="size-4 text-primary" /> Uma nova versão está disponível.</p>
+              <Button variant="outline" disabled={busy} onClick={() => void applyUpdate()}>Atualizar</Button>
             </div>
-            <InlineError message={errors.history} />
-            <ReadOnlyReview list={readOnlyList} date={readOnlyList.completedAt ?? viewedList?.createdAt} />
-          </>
-        ) : showHistory ? (
-          <>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Minhas listas</h1>
-              <Button disabled={!!pending.history} onClick={() => switchList(actions.newList)}>
-                <Plus aria-hidden="true" />
-                Nova lista
+          )}
+          {transferNotice && <p role="status" className="mb-4 rounded-lg bg-accent px-3.5 py-2.5 text-sm font-medium text-accent-foreground">{transferNotice}</p>}
+          <InlineError message={transferError} />
+          {panel === "settings" ? (
+            <>
+              <PageHeading title="Configurações" headingRef={heading} icon={Settings} />
+              <section className="surface" aria-labelledby="settings-data">
+                <h2 id="settings-data" className="border-b border-border px-4 py-3.5 font-semibold tracking-tight sm:px-5">Dados</h2>
+                <Button
+                  variant="ghost" disabled={busy} onClick={() => openPanel("backup")}
+                  aria-label="Backup dos dados" aria-describedby="settings-backup-description"
+                  className="h-auto min-h-18 w-full justify-start gap-3 rounded-t-none rounded-b-[1rem] px-4 py-3 text-left whitespace-normal sm:px-5"
+                >
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent text-primary">
+                    <DatabaseBackup aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">Backup dos dados</span>
+                    <span id="settings-backup-description" className="mt-0.5 block text-xs text-muted-foreground">
+                      Exportar ou importar listas e histórico
+                    </span>
+                  </span>
+                  <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+                </Button>
+              </section>
+            </>
+          ) : panel ? (
+            <DataTransfer
+              key={panel} mode={panel} actions={transfer}
+              pending={transferPending} onPendingChange={setTransferPending}
+              onListImported={importList} onBackupImported={importBackup}
+            />
+          ) : readOnlyList ? (
+            <>
+              <PageHeading
+                title={readOnlyList.archived ? "Lista arquivada" : "Compra concluída"}
+                icon={readOnlyList.archived ? Archive : ReceiptText}
+                headingRef={heading}
+              >
+                {exportButton}
+                {readOnlyList.archived ? (
+                  <Button disabled={!!pending.history} onClick={() => switchList(() => actions.restore(readOnlyList.id))}>
+                    <ArchiveRestore aria-hidden="true" />
+                    Restaurar
+                  </Button>
+                ) : (
+                  <Button disabled={!!pending.history} onClick={() => switchList(() => actions.buyAgain(readOnlyList))}>
+                    <ShoppingCart aria-hidden="true" />
+                    Comprar novamente
+                  </Button>
+                )}
+              </PageHeading>
+              <InlineError message={errors.history} />
+              <ReadOnlyReview list={readOnlyList} date={readOnlyList.completedAt ?? viewedList?.createdAt} />
+            </>
+          ) : showHistory ? (
+            <>
+              <PageHeading title="Minhas listas" headingRef={heading} icon={FolderOpen}>
+                <Button disabled={!!pending.history} onClick={() => switchList(actions.newList)}>
+                  <Plus aria-hidden="true" />
+                  Nova lista
+                </Button>
+              </PageHeading>
+              <Button variant="outline" className="mb-5 min-h-12 w-full" disabled={busy} onClick={() => openPanel("list")}>
+                <Upload aria-hidden="true" />
+                Importar lista
               </Button>
-            </div>
-            <div className="mb-4 flex flex-wrap gap-2">
-              <Button variant="outline" disabled={busy} onClick={() => openTransfer("backup")}>Backup dos dados</Button>
-              <Button variant="outline" disabled={busy} onClick={() => openTransfer("list")}>Importar lista</Button>
-            </div>
-            <InlineError message={errors.history} />
-            {savedLists ? (
-              <SavedLists
-                entries={savedLists}
-                busy={!!pending.history}
-                onOpen={openSavedList}
-                onArchive={archiveList}
-                onView={viewSavedList}
-              />
-            ) : historyLoadError ? (
-              <>
-                <InlineError message="Não foi possível abrir suas listas." />
-                <Button variant="outline" className="mt-3" onClick={loadHistory}>Tentar novamente</Button>
-              </>
-            ) : (
-              <p role="status" className="text-muted-foreground">Abrindo suas listas…</p>
-            )}
-          </>
-        ) : flowProps && stage ? (
-          <>
-            <ol aria-label="Etapas da compra" className="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
-              {steps.map((step, index) => {
-                const active = stage.step === index
-                const canSwitch = (list?.status === "shopping" || list?.status === "review") && !active && index < 2
-                return (
-                  <li key={step} className="flex items-center gap-2" aria-current={active ? "step" : undefined}>
-                    {index > 0 && <ArrowRight aria-hidden="true" className="size-3.5 opacity-65" />}
-                    {canSwitch ? (
-                      <button
-                        type="button"
-                        disabled={!!pending.add || !!pending.flow}
-                        onClick={() => openShoppingStep(index === 0)}
-                        className="min-h-11 rounded-full px-2.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-                      >
-                        {step}
-                      </button>
-                    ) : (
-                      <span className={cn("rounded-full px-2.5 py-1", active && "bg-accent text-accent-foreground")}>
-                        {step}
-                      </span>
-                    )}
-                  </li>
-                )
-              })}
-            </ol>
-            <h1 ref={heading} tabIndex={-1} className="mt-3.5 mb-6 text-3xl font-semibold tracking-tight outline-none sm:mb-7 sm:text-4xl">{stage.title}</h1>
-            {list?.status === "review" ? (
-              <Review key={flowProps.list.id} {...flowProps} />
-            ) : (
-              <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,0.38fr)] lg:gap-6">
-                <div>
-                  {viewingList && <ListEditor key={flowProps.list.id} {...flowProps} />}
-                  {list?.status === "shopping" && !editingShoppingList && <Shopping {...flowProps} />}
-                </div>
-                <PurchaseSummary
-                  {...flowProps}
-                  onResumeShopping={editingShoppingList ? () => setShowList(false) : undefined}
+              <InlineError message={errors.history} />
+              {savedLists ? (
+                <SavedLists
+                  entries={savedLists}
+                  busy={!!pending.history}
+                  onOpen={openSavedList}
+                  onArchive={archiveList}
+                  onView={viewSavedList}
                 />
-              </div>
-            )}
-          </>
-        ) : loadError ? (
-          <div className="rounded-xl border border-border bg-card p-5">
-            <InlineError message="Não foi possível abrir a lista salva neste aparelho." />
-            <Button variant="outline" className="mt-3" onClick={loadList}>Tentar novamente</Button>
-          </div>
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">Abrindo sua lista…</p>
-        )}
-      </main>
+              ) : historyLoadError ? (
+                <div className="surface p-5">
+                  <InlineError message="Não foi possível abrir suas listas." />
+                  <Button variant="outline" className="mt-3" onClick={loadHistory}>Tentar novamente</Button>
+                </div>
+              ) : (
+                <p role="status" className="surface px-5 py-7 text-sm text-muted-foreground">Abrindo suas listas…</p>
+              )}
+            </>
+          ) : flowProps && stage ? (
+            <>
+              <PageHeading title={stage.title} description={stage.description} headingRef={heading}
+                icon={stage.analyticsScreen === "shopping" ? ShoppingCart : stage.analyticsScreen === "review" ? ReceiptText : ClipboardList}>
+                {exportButton}
+              </PageHeading>
+              {list?.status === "review" ? (
+                <Review key={flowProps.list.id} {...flowProps} />
+              ) : (
+                <div className="flow-grid">
+                  {viewingList
+                    ? <ListEditor key={flowProps.list.id} {...flowProps} />
+                    : <Shopping {...flowProps} />}
+                  <PurchaseSummary
+                    {...flowProps}
+                    onResumeShopping={editingShoppingList ? () => setShowList(false) : undefined}
+                  />
+                </div>
+              )}
+            </>
+          ) : loadError ? (
+            <div className="surface p-5">
+              <InlineError message="Não foi possível abrir a lista salva neste aparelho." />
+              <Button variant="outline" className="mt-3" onClick={loadList}>Tentar novamente</Button>
+            </div>
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">Abrindo sua lista…</p>
+          )}
+        </main>
+      </div>
     </div>
   )
 }

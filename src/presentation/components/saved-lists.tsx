@@ -1,11 +1,23 @@
-import { Archive, ArrowUpRight } from "lucide-react"
+import { Archive, ArrowUpRight, CalendarDays, FolderOpen } from "lucide-react"
+import { useState } from "react"
 import type { SavedShoppingList } from "../../application/shopping-list-repository.ts"
 import { getEstimatedTotals, getPurchaseTotals } from "../../domain/shopping-list.ts"
 import { formatCurrency } from "../lib/amount.ts"
+import { cn } from "../lib/utils.ts"
 import { Button } from "./ui/button.tsx"
+import { EmptyState } from "./workspace.tsx"
 
-const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" })
+const dateFormat = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" })
 const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" })
+
+type ListFilter = "all" | "drafts" | "completed" | "archived"
+
+const emptyTitle: Record<ListFilter, string> = {
+  all: "Suas listas aparecem aqui",
+  drafts: "Nenhum rascunho",
+  completed: "Nenhuma compra concluída",
+  archived: "Nenhuma lista arquivada",
+}
 
 function SavedListCard({ entry, busy, onOpen, onArchive }: {
   entry: SavedShoppingList
@@ -23,22 +35,29 @@ function SavedListCard({ entry, busy, onOpen, onArchive }: {
     : pendingCount ? "Total parcial" : "Total"
 
   return (
-    <li className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-2 pl-4">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5">
-        <time dateTime={date.toISOString()} className="text-sm text-muted-foreground">{dateFormat.format(date)}</time>
-        <p className="min-w-0 break-all font-semibold tabular-nums">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 sm:gap-4 sm:px-5 sm:py-2">
+      <div className="min-w-0 sm:grid sm:grid-cols-[minmax(11rem,1fr)_minmax(8rem,0.65fr)] sm:items-center sm:gap-4">
+        <time dateTime={date.toISOString()} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <CalendarDays aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+          {dateFormat.format(date)}
+        </time>
+        <p className="font-semibold tracking-tight break-words tabular-nums">
           <span className="sr-only">{totalLabel} </span>
           {formatCurrency(totalCents)}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex items-center justify-end gap-1 sm:w-[6.5rem]">
         {onArchive && (
-          <Button variant="ghost" size="icon" disabled={busy} title="Arquivar" aria-label={`Arquivar lista de ${dateTime}`} onClick={onArchive}>
-            <Archive aria-hidden="true" className="size-5 text-muted-foreground" />
+          <Button variant="ghost" size="icon" className="text-muted-foreground" disabled={busy}
+            title="Arquivar" aria-label={`Arquivar lista de ${dateTime}`} onClick={onArchive}>
+            <Archive aria-hidden="true" />
           </Button>
         )}
-        <Button variant="outline" size="icon" disabled={busy} title="Abrir lista" aria-label={`Abrir lista de ${dateTime}`} onClick={onOpen}>
-          <ArrowUpRight aria-hidden="true" className="size-5" />
+        <Button variant="secondary" size="icon"
+          className="size-13 rounded-xl border border-primary/20 bg-accent text-primary hover:bg-primary hover:text-primary-foreground sm:size-14"
+          disabled={busy}
+          title="Abrir lista" aria-label={`Abrir lista de ${dateTime}`} onClick={onOpen}>
+          <ArrowUpRight aria-hidden="true" className="size-5" strokeWidth={2} />
         </Button>
       </div>
     </li>
@@ -54,22 +73,42 @@ type SavedListsProps = {
 }
 
 export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedListsProps) {
+  const [filter, setFilter] = useState<ListFilter>("all")
   const completed = entries.filter(({ list }) => !list.archived && list.status === "completed")
     .sort((left, right) => (right.list.completedAt ?? right.createdAt) - (left.list.completedAt ?? left.createdAt))
   const groups = [
     { id: "drafts", title: "Rascunhos", entries: entries.filter(({ list }) => !list.archived && list.status !== "completed") },
     { id: "completed", title: "Concluídas", entries: completed },
     { id: "archived", title: "Arquivadas", entries: entries.filter(({ list }) => list.archived) },
-  ]
-
-  if (!entries.length) return <p className="text-muted-foreground">Suas listas salvas aparecem aqui.</p>
+  ] as const
+  const filters = [
+    { id: "all", title: "Todas", count: entries.length },
+    ...groups.map(group => ({ id: group.id, title: group.title, count: group.entries.length })),
+  ] as const
+  const visibleGroups = groups.filter(group => (filter === "all" || group.id === filter) && group.entries.length)
 
   return (
-    <div className="grid w-full gap-6">
-      {groups.filter(group => group.entries.length).map(group => (
-        <section key={group.id} aria-labelledby={`saved-${group.id}`}>
-          <h2 id={`saved-${group.id}`} className="mb-2 text-lg font-semibold">{group.title}</h2>
-          <ul className="grid gap-2">
+    <div className="grid gap-4 sm:gap-5">
+      <div className="surface grid grid-cols-2 gap-1.5 p-1.5 min-[480px]:grid-cols-4 sm:w-fit" role="group" aria-label="Filtrar listas">
+        {filters.map(option => (
+          <button
+            key={option.id} type="button" aria-pressed={filter === option.id} onClick={() => setFilter(option.id)}
+            className={cn(
+              "flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring sm:px-3",
+              filter === option.id ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted",
+            )}
+          >
+            {option.title}
+            <span className="text-xs font-medium tabular-nums">{option.count}</span>
+          </button>
+        ))}
+      </div>
+      {visibleGroups.length ? visibleGroups.map(group => (
+        <section key={group.id} className="surface" aria-labelledby={`saved-${group.id}`}>
+          <div className="border-b border-border px-4 py-3.5 sm:px-5">
+            <h2 id={`saved-${group.id}`} className="font-semibold tracking-tight">{group.title}</h2>
+          </div>
+          <ul className="divide-y divide-border">
             {group.entries.map(entry => (
               <SavedListCard
                 key={entry.list.id}
@@ -81,7 +120,9 @@ export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedLi
             ))}
           </ul>
         </section>
-      ))}
+      )) : (
+        <EmptyState icon={FolderOpen} title={emptyTitle[filter]} />
+      )}
     </div>
   )
 }
