@@ -1,10 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createShoppingListActions } from "../src/application/shopping-list-actions.ts"
+import type { CheckLocation, ShoppingEvent } from "../src/application/shopping-events.ts"
 import type { SavedShoppingList, ShoppingListRepository } from "../src/application/shopping-list-repository.ts"
+import { projectGa4Event } from "../src/infrastructure/analytics/ga4-events.ts"
 
-function setup() {
+function setup(locate?: () => Promise<CheckLocation>) {
   const records = new Map<string, SavedShoppingList>()
+  const events: ShoppingEvent[] = []
   let id = 0
   function recordFor(listId: string) {
     const record = records.get(listId)
@@ -15,25 +18,111 @@ function setup() {
   const repository: ShoppingListRepository = {
     async getAll() { return Array.from(records.values()).reverse() },
     async get(listId) { return recordFor(listId).list },
-    async create(list, mode) {
+    async create(list, event, mode) {
       if (mode === "reuse-draft") {
         const draft = Array.from(records.values()).reverse().find(({ list }) => !list.archived && list.status !== "completed")
         if (draft) return draft.list
       }
       records.set(list.id, { list, createdAt: records.size + 1 })
+      events.push(event)
       return list
     },
     async update(listId, change) {
       const record = recordFor(listId)
-      const list = change(record.list)
+      const { list, events: changes } = change(record.list)
       records.set(listId, { ...record, list })
+      events.push(...changes)
       return list
     },
+    async recordObservation(event) { events.push(event) },
   }
 
-  const newActions = () => createShoppingListActions(repository, () => String(++id))
-  return { actions: newActions(), newActions }
+  const newActions = () => createShoppingListActions(repository, () => String(++id), locate)
+  return { actions: newActions(), newActions, events }
 }
+
+test("history records effective changes and keeps the complete receipt independently of GA4", async () => {
+  const { actions, events } = setup()
+  const { id } = await actions.open()
+  assert.equal((await actions.open()).id, id)
+  assert.equal(events.length, 1)
+
+  const added = await actions.addItem(id, "Produto com nome livre", 1, null, "default")
+  const itemId = added.items[0].id
+  const addedEvent = events.at(-1)
+  assert.ok(addedEvent?.name === "list_item_added")
+  const addedPayload = projectGa4Event({ ...addedEvent, revision: 2 }, 0)?.value.params
+  assert.equal(addedPayload?.quantity_source, "default")
+  assert.equal(addedPayload?.has_price, 0)
+  assert.equal(addedPayload?.unit_price_cents, undefined)
+
+  await actions.setPlannedQuantity(id, itemId, 1)
+  const edited = events.at(-1)
+  assert.ok(edited?.name === "list_item_updated")
+  assert.equal(edited.before.plannedQuantitySource, "default")
+  assert.equal(edited.after.plannedQuantitySource, "entered")
+  await actions.setPlannedQuantity(id, itemId, 1)
+  assert.equal(events.at(-1), edited)
+
+  const withOtherItems = await actions.addItem(id, "Produto que ficou na lista", 2)
+  const withRemoval = await actions.addItem(id, "Produto removido", 3)
+  await actions.removeItem(id, withRemoval.items[2].id)
+  assert.equal(events.at(-1)?.name, "list_item_removed")
+  await actions.setDesiredUnitPrice(id, itemId, 0)
+  await actions.startShopping(id)
+  await actions.setItemChecked(id, itemId, true)
+  await actions.setItemChecked(id, itemId, true)
+  assert.equal(events.filter(event => event.name === "shopping_item_marked").length, 1)
+  await actions.startReview(id)
+  await assert.rejects(actions.complete(id, { [itemId]: { quantity: 1, unitPriceCents: null } }))
+  assert.equal(events.filter(event => event.name === "review_item_updated").length, 0)
+  await actions.complete(id, { [itemId]: { quantity: 1, unitPriceCents: 0, priceEntered: true } })
+  const completed = events.find(event => event.name === "purchase_completed")
+  assert.ok(completed)
+  assert.equal(completed.list.items[0].name, "Produto com nome livre")
+  assert.equal(completed.list.items[0].unitPriceSource, "entered")
+  assert.equal(completed.itemSubtotalsCents[itemId], 0)
+  assert.equal(completed.itemSubtotalsCents[withOtherItems.items[1].id], null)
+
+  const stored = { ...completed, revision: 12 }
+  const summary = projectGa4Event(stored, 0)
+  const bought = projectGa4Event(stored, 1)
+  const unbought = projectGa4Event(stored, 2)
+  assert.equal(summary?.value.name, "shopping_list_completed")
+  assert.equal(summary?.value.params.total_cents, 0)
+  assert.equal(bought?.value.name, "shopping_item_reviewed")
+  assert.equal(bought?.value.params.unit_price_cents, 0)
+  assert.equal(bought?.value.params.price_source, "entered")
+  assert.equal(bought?.value.params.subtotal_cents, 0)
+  assert.equal(unbought?.value.params.checked, 0)
+  assert.equal(unbought?.hasNext, false)
+  assert.equal(projectGa4Event(stored, 3), undefined)
+  assert.equal(JSON.stringify([summary, bought, unbought]).includes("Produto"), false)
+})
+
+test("location resolves after the check and stays associated with the original mark", async () => {
+  const location = Promise.withResolvers<CheckLocation>()
+  const { actions, events } = setup(() => location.promise)
+  const { id } = await actions.open()
+  const { items: [item] } = await actions.addItem(id, "Leite", 1)
+  await actions.startShopping(id)
+  await actions.setItemChecked(id, item.id, true)
+  const mark = events.at(-1)
+  assert.equal(mark?.name, "shopping_item_marked")
+  await actions.setItemChecked(id, item.id, false)
+  location.resolve({ result: "available", accuracy: 25, latitude: -23.1, longitude: -46.1 })
+  await new Promise(resolve => setImmediate(resolve))
+
+  const observed = events.at(-1)
+  assert.ok(observed?.name === "item_check_location_resolved")
+  assert.equal(observed.checkEventId, mark?.id)
+  assert.equal(observed.itemId, item.id)
+  const params = projectGa4Event({ ...observed, revision: 3 }, 0)?.value.params
+  assert.equal(params?.result, "available")
+  assert.equal(params?.accuracy_band, "under_50m")
+  assert.equal(params?.latitude, undefined)
+  assert.equal(params?.longitude, undefined)
+})
 
 test("starting another list keeps the draft and reopening it restores the review", async () => {
   const { actions, newActions } = setup()
@@ -125,8 +214,8 @@ test("buying again opens a new editable list with the original plan", async () =
   assert.equal(copy.status, "planning")
   assert.equal(copy.completedAt, undefined)
   assert.deepEqual(copy.items.map(item => ({ ...item, id: undefined })), [
-    { id: undefined, name: "Ovos", plannedQuantity: 12, desiredUnitPriceCents: 125, checked: false, purchasedQuantity: null, unitPriceCents: null },
-    { id: undefined, name: "Café", plannedQuantity: 1, desiredUnitPriceCents: null, checked: false, purchasedQuantity: null, unitPriceCents: null },
+    { id: undefined, name: "Ovos", plannedQuantity: 12, plannedQuantitySource: "copied", desiredUnitPriceCents: 125, checked: false, purchasedQuantity: null, unitPriceCents: null },
+    { id: undefined, name: "Café", plannedQuantity: 1, plannedQuantitySource: "copied", desiredUnitPriceCents: null, checked: false, purchasedQuantity: null, unitPriceCents: null },
   ])
   assert.ok(copy.items.every(item => completed.items.every(previous => previous.id !== item.id)))
   assert.deepEqual(await newActions().open(), copy)

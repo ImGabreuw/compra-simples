@@ -10,10 +10,12 @@ export type ShoppingItem = {
   id: string
   name: string
   plannedQuantity: number | null
+  plannedQuantitySource?: "default" | "entered" | "copied"
   desiredUnitPriceCents?: number | null
   checked: boolean
   purchasedQuantity: number | null
   unitPriceCents: number | null
+  unitPriceSource?: "reference" | "entered"
 }
 
 export class ShoppingListError extends Error {}
@@ -26,11 +28,12 @@ export function addPlannedItem(
   list: ShoppingList,
   id: string,
   name: string,
-  quantity = 1,
+  quantity?: number,
   desiredUnitPriceCents: number | null = null,
+  quantitySource: ShoppingItem["plannedQuantitySource"] = quantity === undefined ? "default" : "entered",
 ): ShoppingList {
   if (list.status !== "shopping") requireStatus(list, "planning")
-  const item = createPlannedItem(id, name, quantity, desiredUnitPriceCents)
+  const item = createPlannedItem(id, name, quantity === undefined ? 1 : quantity, desiredUnitPriceCents, quantitySource)
   const updated = { ...list, items: [...list.items, item] }
   getEstimatedTotals(updated)
   return updated
@@ -43,6 +46,7 @@ export function duplicateCompletedList(source: ShoppingList, id: string, newItem
     item.name,
     item.plannedQuantity ?? item.purchasedQuantity ?? 1,
     item.desiredUnitPriceCents ?? (item.plannedQuantity === null && item.checked ? item.unitPriceCents : null),
+    "copied",
   ))
   const list = { ...createShoppingList(id), items }
   getEstimatedTotals(list)
@@ -55,6 +59,7 @@ export function setPlannedQuantity(list: ShoppingList, id: string, quantity: num
   const updated = changeItem(list, id, item => ({
     ...item,
     plannedQuantity: quantity,
+    plannedQuantitySource: "entered",
     purchasedQuantity: item.purchasedQuantity !== null && item.purchasedQuantity === item.plannedQuantity
       ? quantity
       : item.purchasedQuantity,
@@ -67,13 +72,16 @@ export function setPlannedQuantity(list: ShoppingList, id: string, quantity: num
 export function setDesiredUnitPrice(list: ShoppingList, id: string, priceCents: number | null): ShoppingList {
   if (list.status !== "shopping") requireStatus(list, "planning")
   requirePrice(priceCents)
-  const updated = changeItem(list, id, item => ({
-    ...item,
-    desiredUnitPriceCents: priceCents,
-    unitPriceCents: list.status === "shopping" && item.unitPriceCents === (item.desiredUnitPriceCents ?? null)
-      ? priceCents
-      : item.unitPriceCents,
-  }))
+  const updated = changeItem(list, id, item => {
+    const followsReference = list.status === "shopping" && item.unitPriceSource !== "entered"
+      && item.unitPriceCents === (item.desiredUnitPriceCents ?? null)
+    return {
+      ...item,
+      desiredUnitPriceCents: priceCents,
+      unitPriceCents: followsReference ? priceCents : item.unitPriceCents,
+      unitPriceSource: followsReference ? (priceCents === null ? undefined : "reference") : item.unitPriceSource,
+    }
+  })
   getEstimatedTotals(updated)
   getPurchaseTotals(updated)
   return updated
@@ -104,6 +112,9 @@ export function setItemChecked(list: ShoppingList, id: string, checked: boolean)
     unitPriceCents: checked
       ? item.unitPriceCents ?? item.desiredUnitPriceCents ?? null
       : item.unitPriceCents,
+    unitPriceSource: checked && item.unitPriceCents === null && item.desiredUnitPriceCents != null
+      ? "reference"
+      : item.unitPriceSource,
   }))
   getPurchaseTotals(updated)
   return updated
@@ -119,19 +130,22 @@ export function resumeShopping(list: ShoppingList): ShoppingList {
   return { ...list, status: "shopping" }
 }
 
-export type PurchaseDetails = { quantity: number; unitPriceCents: number | null }
+export type PurchaseDetails = { quantity: number; unitPriceCents: number | null; priceEntered?: boolean }
 
 export function setPurchaseDetails(
   list: ShoppingList,
   id: string,
-  { quantity, unitPriceCents }: PurchaseDetails,
+  { quantity, unitPriceCents, priceEntered }: PurchaseDetails,
 ): ShoppingList {
   requireStatus(list, "review")
   requireQuantity(quantity)
   requirePrice(unitPriceCents)
   const updated = changeItem(list, id, item => {
     if (!item.checked) throw new ShoppingListError("Marque o item como comprado para editar.")
-    return { ...item, purchasedQuantity: quantity, unitPriceCents }
+    const unitPriceSource = unitPriceCents === null
+      ? undefined
+      : priceEntered || unitPriceCents !== item.unitPriceCents ? "entered" : item.unitPriceSource
+    return { ...item, purchasedQuantity: quantity, unitPriceCents, unitPriceSource }
   })
   getPurchaseTotals(updated)
   return updated
@@ -218,6 +232,7 @@ function createPlannedItem(
   name: string,
   plannedQuantity: number,
   desiredUnitPriceCents: number | null,
+  plannedQuantitySource: ShoppingItem["plannedQuantitySource"],
 ): ShoppingItem {
   requireQuantity(plannedQuantity)
   requirePrice(desiredUnitPriceCents)
@@ -227,6 +242,7 @@ function createPlannedItem(
     id,
     name: trimmedName,
     plannedQuantity,
+    plannedQuantitySource,
     desiredUnitPriceCents,
     checked: false,
     purchasedQuantity: null,

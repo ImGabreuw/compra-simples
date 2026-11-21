@@ -10,6 +10,7 @@ test("a planned item starts at one unit and trims its name", () => {
   const list = addPlannedItem(createShoppingList("list"), "eggs", "  Ovos  ")
   assert.equal(list.items[0]?.name, "Ovos")
   assert.equal(list.items[0]?.plannedQuantity, 1)
+  assert.equal(list.items[0]?.plannedQuantitySource, "default")
   assert.throws(() => addPlannedItem(list, "invalid", "  "), /nome/)
   for (const quantity of [0, -2, 0.5, NaN]) {
     assert.throws(() => setPlannedQuantity(list, "eggs", quantity), /quantidade inteira/)
@@ -60,6 +61,16 @@ test("review can correct the paid price while keeping the desired price", () => 
   assert.equal(list.items[0]?.unitPriceCents, 100)
   assert.equal(getPurchaseTotals(completeShoppingList(list)).totalCents, 600)
   assert.throws(() => setDesiredUnitPrice(list, "eggs", 50), /nesta etapa/)
+})
+
+test("an explicitly entered price equal to the reference survives later reference edits", () => {
+  const planned = addPlannedItem(createShoppingList("list"), "eggs", "Ovos", 1, 125)
+  const review = startReview(setItemChecked(startShopping(planned), "eggs", true))
+  const confirmed = setPurchaseDetails(review, "eggs", { quantity: 1, unitPriceCents: 125, priceEntered: true })
+  const updated = setDesiredUnitPrice(resumeShopping(confirmed), "eggs", 100)
+  assert.equal(updated.items[0]?.desiredUnitPriceCents, 100)
+  assert.equal(updated.items[0]?.unitPriceCents, 125)
+  assert.equal(updated.items[0]?.unitPriceSource, "entered")
 })
 
 test("lists saved before desired prices were added remain usable", () => {

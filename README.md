@@ -21,3 +21,7 @@ npm run preview
 Para testar a PWA, use o build de produção. Abra a lista online e aguarde **Pronto offline**. Depois, desligue a conexão e reabra no mesmo navegador ou na mesma instalação da tela inicial. Os checks e a revisão são salvos no aparelho.
 
 O [plano do estágio 1](docs/plans/001-stage-1-implementation.md) tem o roteiro da primeira compra e da conferência pelo cupom.
+
+## Google Analytics
+
+Defina `VITE_GA_MEASUREMENT_ID` no ambiente de build para habilitar o envio ao GA4. Para testar em uma propriedade de teste pelo DebugView, defina também `VITE_GA_DEBUG=true`. O histórico de alterações e compras funciona localmente em qualquer build. A [ADR 004](docs/adr/004-product-analytics.md) descreve a configuração do fluxo web e os parâmetros dos eventos.

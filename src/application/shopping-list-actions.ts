@@ -3,6 +3,8 @@ import {
   completeShoppingList,
   createShoppingList,
   duplicateCompletedList,
+  getItemSubtotal,
+  getPurchaseTotals,
   removePlannedItem,
   resumeShopping,
   setDesiredUnitPrice,
@@ -13,70 +15,168 @@ import {
   startReview,
   startShopping,
 } from "../domain/shopping-list.ts"
-import type { PurchaseDetails, ShoppingList } from "../domain/shopping-list.ts"
-import type { ShoppingListRepository } from "./shopping-list-repository.ts"
+import type { PurchaseDetails, ShoppingItem, ShoppingList } from "../domain/shopping-list.ts"
+import { shoppingEventVersion, type CheckLocation, type ShoppingEvent, type ShoppingEventData } from "./shopping-events.ts"
+import type { ShoppingListChange, ShoppingListRepository } from "./shopping-list-repository.ts"
 
-export function createShoppingListActions(repository: ShoppingListRepository, newId: () => string) {
-  const newList = () => repository.create(createShoppingList(newId()))
+export function createShoppingListActions(
+  repository: ShoppingListRepository,
+  newId: () => string,
+  locate: () => Promise<CheckLocation> = async () => ({ result: "unsupported" }),
+) {
+  function event(list: ShoppingList, data: ShoppingEventData): ShoppingEvent {
+    return {
+      ...data,
+      id: newId(),
+      listId: list.id,
+      stage: list.status,
+      occurredAt: Date.now(),
+      currency: "BRL",
+      schemaVersion: shoppingEventVersion,
+    }
+  }
 
-  function edit(listId: string, change: (list: ShoppingList) => ShoppingList) {
+  function create(list: ShoppingList, name: "list_created" | "list_duplicated", mode?: "reuse-draft") {
+    return repository.create(list, event(list, { name, list }), mode)
+  }
+
+  function edit(listId: string, mutate: (list: ShoppingList) => ShoppingListChange) {
     return repository.update(listId, list => {
       if (list.archived) throw new ShoppingListError("Restaure a lista para editá-la.")
-      return change(list)
+      return mutate(list)
     })
   }
 
+  function stage(listId: string, change: (list: ShoppingList) => ShoppingList) {
+    return edit(listId, list => ({ list: change(list), events: [] }))
+  }
+
+  function purchasedDetailsChanged(before: ShoppingItem, after: ShoppingItem) {
+    return before.purchasedQuantity !== after.purchasedQuantity
+      || before.unitPriceCents !== after.unitPriceCents
+      || before.unitPriceSource !== after.unitPriceSource
+  }
+
+  function reviewedItem(previous: ShoppingList, list: ShoppingList, itemId: string): ShoppingEvent[] {
+    const before = previous.items.find(item => item.id === itemId)!
+    const after = list.items.find(item => item.id === itemId)!
+    return purchasedDetailsChanged(before, after)
+      ? [event(previous, { name: "review_item_updated", before, after })]
+      : []
+  }
+
+  async function captureLocation(list: ShoppingList, check: ShoppingEvent, itemId: string) {
+    const location = await locate().catch(() => ({ result: "unavailable" } as const))
+    const observedAt = Date.now()
+    await repository.recordObservation(event(list, {
+      name: "item_check_location_resolved",
+      checkEventId: check.id,
+      itemId,
+      observedAt,
+      location,
+    }))
+  }
+
   return {
-    open: () => repository.create(createShoppingList(newId()), "reuse-draft"),
-    newList,
+    open: () => create(createShoppingList(newId()), "list_created", "reuse-draft"),
+    newList: () => create(createShoppingList(newId()), "list_created"),
     async buyAgain(list: ShoppingList) {
-      return repository.create(duplicateCompletedList(list, newId(), newId))
+      return create(duplicateCompletedList(list, newId(), newId), "list_duplicated")
     },
     listSaved: () => repository.getAll(),
     openSaved: (listId: string) => repository.get(listId),
     archive(listId: string) {
       return repository.update(listId, list => {
         if (list.status === "completed") throw new ShoppingListError("A compra já foi concluída.")
-        return { ...list, archived: true }
+        if (list.archived) return { list, events: [] }
+        return { list: { ...list, archived: true }, events: [event(list, { name: "list_archived" })] }
       })
     },
     restore(listId: string) {
-      return repository.update(listId, list => ({ ...list, archived: false }))
+      return repository.update(listId, list => {
+        if (!list.archived) return { list, events: [] }
+        return { list: { ...list, archived: false }, events: [event(list, { name: "list_restored" })] }
+      })
     },
-    addItem(listId: string, name: string, quantity: number, desiredUnitPriceCents: number | null = null) {
-      return edit(listId, list => addPlannedItem(list, newId(), name, quantity, desiredUnitPriceCents))
+    addItem(
+      listId: string,
+      name: string,
+      quantity: number,
+      desiredUnitPriceCents: number | null = null,
+      quantitySource: "default" | "entered" = "entered",
+    ) {
+      return edit(listId, previous => {
+        const list = addPlannedItem(previous, newId(), name, quantity, desiredUnitPriceCents, quantitySource)
+        return { list, events: [event(previous, { name: "list_item_added", item: list.items[list.items.length - 1] })] }
+      })
     },
     setDesiredUnitPrice(listId: string, itemId: string, priceCents: number | null) {
-      return edit(listId, list => setDesiredUnitPrice(list, itemId, priceCents))
+      return edit(listId, previous => {
+        const list = setDesiredUnitPrice(previous, itemId, priceCents)
+        const before = previous.items.find(item => item.id === itemId)!
+        const after = list.items.find(item => item.id === itemId)!
+        const changed = (before.desiredUnitPriceCents ?? null) !== priceCents
+          || (before.unitPriceCents !== after.unitPriceCents)
+        const events = changed ? [event(previous, { name: "list_item_updated", field: "price", before, after })] : []
+        return { list: changed ? list : previous, events }
+      })
     },
     setPlannedQuantity(listId: string, itemId: string, quantity: number) {
-      return edit(listId, list => setPlannedQuantity(list, itemId, quantity))
+      return edit(listId, previous => {
+        const list = setPlannedQuantity(previous, itemId, quantity)
+        const before = previous.items.find(item => item.id === itemId)!
+        const after = list.items.find(item => item.id === itemId)!
+        const changed = before.plannedQuantity !== after.plannedQuantity
+          || before.plannedQuantitySource !== after.plannedQuantitySource
+        const events = changed ? [event(previous, { name: "list_item_updated", field: "quantity", before, after })] : []
+        return { list: changed ? list : previous, events }
+      })
     },
     removeItem(listId: string, itemId: string) {
-      return edit(listId, list => removePlannedItem(list, itemId))
+      return edit(listId, previous => {
+        const list = removePlannedItem(previous, itemId)
+        const item = previous.items.find(candidate => candidate.id === itemId)
+        return item ? { list, events: [event(previous, { name: "list_item_removed", item })] } : { list: previous, events: [] }
+      })
     },
-    startShopping(listId: string) {
-      return edit(listId, startShopping)
+    startShopping: (listId: string) => stage(listId, startShopping),
+    async setItemChecked(listId: string, itemId: string, checked: boolean) {
+      let check: ShoppingEvent | undefined
+      const list = await edit(listId, previous => {
+        const list = setItemChecked(previous, itemId, checked)
+        const before = previous.items.find(item => item.id === itemId)!
+        const after = list.items.find(item => item.id === itemId)!
+        if (before.checked === checked) return { list: previous, events: [] }
+        const result = event(previous, { name: checked ? "shopping_item_marked" : "shopping_item_unmarked", before, after })
+        if (checked && previous.status === "shopping") check = result
+        return { list, events: [result] }
+      })
+      if (check) void captureLocation(list, check, itemId).catch(() => undefined)
+      return list
     },
-    setItemChecked(listId: string, itemId: string, checked: boolean) {
-      return edit(listId, list => setItemChecked(list, itemId, checked))
-    },
-    startReview(listId: string) {
-      return edit(listId, startReview)
-    },
-    resumeShopping(listId: string) {
-      return edit(listId, resumeShopping)
-    },
+    startReview: (listId: string) => stage(listId, startReview),
+    resumeShopping: (listId: string) => stage(listId, resumeShopping),
     savePurchaseDetails(listId: string, itemId: string, details: PurchaseDetails) {
-      return edit(listId, list => setPurchaseDetails(list, itemId, details))
+      return edit(listId, previous => {
+        const list = setPurchaseDetails(previous, itemId, details)
+        const events = reviewedItem(previous, list, itemId)
+        return { list: events.length ? list : previous, events }
+      })
     },
     complete(listId: string, receipt: Record<string, PurchaseDetails>) {
-      return edit(listId, list => {
-        const reviewed = Object.entries(receipt).reduce(
-          (current, [itemId, details]) => setPurchaseDetails(current, itemId, details),
-          list,
-        )
-        return { ...completeShoppingList(reviewed), completedAt: Date.now() }
+      return edit(listId, previous => {
+        let reviewed = previous
+        const events: ShoppingEvent[] = []
+        for (const [itemId, details] of Object.entries(receipt)) {
+          const updated = setPurchaseDetails(reviewed, itemId, details)
+          events.push(...reviewedItem(reviewed, updated, itemId))
+          reviewed = updated
+        }
+        const list = { ...completeShoppingList(reviewed), completedAt: Date.now() }
+        const { totalCents, unboughtCount } = getPurchaseTotals(list)
+        const itemSubtotalsCents = Object.fromEntries(list.items.map(item => [item.id, getItemSubtotal(item)]))
+        events.push(event(previous, { name: "purchase_completed", list, totalCents, unboughtCount, itemSubtotalsCents }))
+        return { list, events }
       })
     },
   }
