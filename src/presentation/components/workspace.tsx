@@ -11,7 +11,7 @@ const steps = [
 ] as const
 
 export function WorkspaceNavigation({ active, canOpen, openStep }: {
-  active?: PurchaseStep
+  active: PurchaseStep
   canOpen: (step: PurchaseStep) => boolean
   openStep: (step: PurchaseStep) => void
 }) {

@@ -210,24 +210,19 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
     })
   }
 
-  const activeStep = showHistory || readOnlyList || transferPanel ? undefined : stage?.analyticsScreen
+  const activeStep = visibleScreen === "list" || visibleScreen === "shopping" || visibleScreen === "review"
+    ? visibleScreen
+    : undefined
 
   function canOpenStep(step: PurchaseStep) {
-    if (busy || transferPanel) return false
+    if (!activeStep || !list || busy) return false
     if (step === "list") return true
-    if (!list || !stage) return false
     if (step === "shopping") return list.items.length > 0
     return list.status === "shopping" || list.status === "review"
   }
 
   function openStep(step: PurchaseStep) {
-    if (!canOpenStep(step)) return
-    if (!list || !stage) {
-      switchList(actions.open)
-      return
-    }
-    setShowHistory(false)
-    setViewedList(null)
+    if (!list || !canOpenStep(step)) return
     setTransferError("")
     setTransferNotice("")
     setShowList(step === "list" && list.status !== "planning")
@@ -285,12 +280,10 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
         </div>
       </header>
 
-      <div className="workspace-width lg:grid lg:min-h-[calc(100dvh-65px)] lg:grid-cols-[12.75rem_minmax(0,1fr)]">
-        <WorkspaceNavigation
-          active={activeStep}
-          canOpen={canOpenStep}
-          openStep={openStep}
-        />
+      <div className={activeStep
+        ? "workspace-width lg:grid lg:min-h-[calc(100dvh-65px)] lg:grid-cols-[12.75rem_minmax(0,1fr)]"
+        : "workspace-width"}>
+        {activeStep && <WorkspaceNavigation active={activeStep} canOpen={canOpenStep} openStep={openStep} />}
         <main aria-busy={busy} className="workspace-content">
           {needRefresh && (
             <div className="surface mb-5 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
