@@ -1,7 +1,8 @@
+import { Copy } from "lucide-react"
 import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { StaleBackupPreview, type BackupMode, type DatasetVersion } from "../../application/data-backup.ts"
 import {
-  listTransferPrompt, listTransferSchema, type BackupPreview, type DataTransferActions, type ShoppingListPreview,
+  listTransferPrompt, type BackupPreview, type DataTransferActions, type ShoppingListPreview,
 } from "../../application/data-transfer-actions.ts"
 import { checkTransferSize, TransferError } from "../../application/transfer-json.ts"
 import type { ShoppingList } from "../../domain/shopping-list.ts"
@@ -47,8 +48,10 @@ export function DataTransfer({ mode, actions, close, onListImported, onBackupImp
   const [confirmReplace, setConfirmReplace] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
+  const [copyStatus, setCopyStatus] = useState("")
   const inFlight = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
+  const promptField = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => { heading.current?.focus() }, [])
 
@@ -125,6 +128,17 @@ export function DataTransfer({ mode, actions, close, onListImported, onBackupImp
     })
   }
 
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(listTransferPrompt)
+      setCopyStatus("Prompt copiado.")
+    } catch {
+      promptField.current?.focus()
+      promptField.current?.select()
+      setCopyStatus("Texto selecionado. Use a opção Copiar do seu aparelho.")
+    }
+  }
+
   const entries = backup?.data.shoppingLists ?? []
   const archived = entries.filter(({ list }) => list.archived).length
   const completed = entries.filter(({ list }) => list.status === "completed").length
@@ -161,12 +175,19 @@ export function DataTransfer({ mode, actions, close, onListImported, onBackupImp
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Converter uma foto com IA</summary>
               <div className="mt-2 grid gap-2">
-                <p>Anexe a foto na ferramenta de IA e use esta instrução. Depois cole o JSON gerado aqui.</p>
-                <Label htmlFor="transfer-prompt">Instrução e exemplo</Label>
-                <textarea id="transfer-prompt" readOnly value={listTransferPrompt} className="min-h-36 rounded-md border border-input p-2" />
-                <Label htmlFor="transfer-schema">JSON Schema</Label>
-                <textarea id="transfer-schema" readOnly value={JSON.stringify(listTransferSchema, null, 2)}
-                  className="min-h-32 rounded-md border border-input p-2 font-mono" />
+                <p>Anexe a foto à ferramenta de IA e cole o prompt. Depois cole o JSON gerado aqui.</p>
+                <Label htmlFor="transfer-prompt">Prompt completo</Label>
+                <textarea
+                  ref={promptField} id="transfer-prompt" readOnly value={listTransferPrompt}
+                  className="min-h-44 w-full rounded-md border border-input bg-background p-2 font-mono"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" onClick={() => void copyPrompt()}>
+                    <Copy aria-hidden="true" />
+                    Copiar prompt
+                  </Button>
+                  <span role="status">{copyStatus}</span>
+                </div>
               </div>
             </details>
           </>
