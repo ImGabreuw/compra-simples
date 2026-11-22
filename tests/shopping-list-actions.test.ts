@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { readBackup } from "../src/application/data-transfer-schema.ts"
 import { createShoppingListActions } from "../src/application/shopping-list-actions.ts"
 import type { CheckLocation, ShoppingEvent } from "../src/application/shopping-events.ts"
 import type { SavedShoppingList, ShoppingListRepository } from "../src/application/shopping-list-repository.ts"
 import { projectGa4Event } from "../src/infrastructure/analytics/ga4-events.ts"
+import { getPurchaseTotals } from "../src/domain/shopping-list.ts"
 
 function setup(locate?: () => Promise<CheckLocation>) {
   const records = new Map<string, SavedShoppingList>()
@@ -98,6 +100,38 @@ test("history records effective changes and keeps the complete receipt independe
   assert.equal(unbought?.hasNext, false)
   assert.equal(projectGa4Event(stored, 3), undefined)
   assert.equal(JSON.stringify([summary, bought, unbought]).includes("Produto"), false)
+})
+
+test("removing items while shopping updates the total and keeps a valid draft and history", async () => {
+  const { actions, events } = setup(() => new Promise(() => {}))
+  const { id } = await actions.open()
+  await actions.addItem(id, "Ovos", 6, 125)
+  const [eggs, bread] = (await actions.addItem(id, "Pão", 2, 250)).items
+  await actions.startShopping(id)
+  await actions.setItemChecked(id, eggs.id, true)
+
+  const remaining = await actions.removeItem(id, eggs.id)
+  assert.equal(remaining.status, "shopping")
+  assert.deepEqual(remaining.items, [bread])
+  assert.equal(getPurchaseTotals(remaining).totalCents, 0)
+  const removed = events.at(-1)
+  assert.ok(removed?.name === "list_item_removed")
+  assert.equal(removed.stage, "shopping")
+  assert.equal(removed.item.checked, true)
+  await actions.removeItem(id, eggs.id)
+  assert.equal(events.at(-1), removed)
+
+  const empty = await actions.removeItem(id, bread.id)
+  assert.equal(empty.status, "planning")
+  assert.deepEqual(empty.items, [])
+  await assert.rejects(actions.startShopping(id), /Adicione um produto/)
+  const shoppingEvents = events.map((event, index) => ({ ...event, revision: index + 1 }))
+  const backup = readBackup(JSON.stringify({
+    format: "compra-simples-backup", version: 1, exportedAt: "2026-11-22T12:00:00.000Z",
+    shoppingLists: [{ list: empty, createdAt: 1, revision: shoppingEvents.length }],
+    shoppingEvents,
+  }))
+  assert.equal(backup.shoppingEvents.filter(event => event.name === "list_item_removed").length, 2)
 })
 
 test("location resolves after the check and stays associated with the original mark", async () => {

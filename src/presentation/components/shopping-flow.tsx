@@ -58,7 +58,6 @@ function PriceInput({ onBlur, ...props }: ComponentProps<typeof Input>) {
 }
 
 export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
-  const canRemoveItems = list.status === "planning"
   const newQuantityEdited = useRef(false)
   const editedQuantities = useRef(new Set<string>())
 
@@ -123,16 +122,15 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                 <li key={item.id} className="px-4 pt-2 pb-4 sm:px-5">
                   <div className="flex min-h-11 items-center gap-3">
                     <p className="min-w-0 flex-1 break-words font-semibold">{item.name}</p>
-                    {canRemoveItems && (
-                      <Button
-                        size="icon" variant="ghost" className="-mr-2 text-muted-foreground hover:text-destructive"
-                        aria-label={`Remover ${item.name}`} disabled={!!pending[key]}
-                        onClick={() => void run(key, () => actions.removeItem(list.id, item.id))}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    )}
                     {item.checked && <span className="text-sm font-medium text-muted-foreground">Comprado</span>}
+                    <Button
+                      size="icon" variant="ghost"
+                      className="-mr-2 self-start text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Remover ${item.name}`} title="Remover produto" disabled={!!pending[key]}
+                      onClick={() => void run(key, () => actions.removeItem(list.id, item.id))}
+                    >
+                      <Trash2 aria-hidden="true" className="size-5" />
+                    </Button>
                   </div>
                   <div className="grid grid-cols-[minmax(0,1fr)_4.5rem] items-end gap-3 sm:grid-cols-[minmax(0,11rem)_5rem_minmax(0,1fr)]">
                     <div className={fieldGroup}>

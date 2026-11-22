@@ -269,7 +269,7 @@ function readEvent(value: unknown, path: string): StoredShoppingEvent {
     case "list_item_removed": {
       const data = row(["item"])
       return {
-        ...base(data, name === "list_item_added" ? ["planning", "shopping"] : ["planning"]),
+        ...base(data, ["planning", "shopping"]),
         name,
         item: readItem(data.item, path + ".item"),
       }

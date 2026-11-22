@@ -88,8 +88,10 @@ export function setDesiredUnitPrice(list: ShoppingList, id: string, priceCents: 
 }
 
 export function removePlannedItem(list: ShoppingList, id: string): ShoppingList {
-  requireStatus(list, "planning")
-  return { ...list, items: list.items.filter(item => item.id !== id) }
+  if (list.status !== "shopping") requireStatus(list, "planning")
+  const items = list.items.filter(item => item.id !== id)
+  if (items.length === list.items.length) return list
+  return { ...list, items, status: items.length ? list.status : "planning" }
 }
 
 export function startShopping(list: ShoppingList): ShoppingList {
