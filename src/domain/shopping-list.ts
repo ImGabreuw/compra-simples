@@ -6,9 +6,16 @@ export type ShoppingList = {
   completedAt?: number
 }
 
+export type ItemUnit = "un" | "kg"
+
+export const gramsPerKilogram = 1000
+
 export type ShoppingItem = {
   id: string
   name: string
+  // Weight items store quantities in grams and prices for the entire portion.
+  // Items without this tag use the original count and per-unit price.
+  quantityUnit?: "kg"
   plannedQuantity: number | null
   plannedQuantitySource?: "default" | "entered" | "copied"
   desiredUnitPriceCents?: number | null
@@ -31,9 +38,11 @@ export function addPlannedItem(
   quantity?: number,
   desiredUnitPriceCents: number | null = null,
   quantitySource: ShoppingItem["plannedQuantitySource"] = quantity === undefined ? "default" : "entered",
+  unit: ItemUnit = "un",
 ): ShoppingList {
   if (list.status !== "shopping") requireStatus(list, "planning")
-  const item = createPlannedItem(id, name, quantity === undefined ? 1 : quantity, desiredUnitPriceCents, quantitySource)
+  const initialQuantity = quantity ?? (unit === "kg" ? 0 : 1)
+  const item = createPlannedItem(id, name, initialQuantity, desiredUnitPriceCents, quantitySource, unit)
   const updated = { ...list, items: [...list.items, item] }
   getEstimatedTotals(updated)
   return updated
@@ -47,6 +56,7 @@ export function duplicateCompletedList(source: ShoppingList, id: string, newItem
     item.plannedQuantity ?? item.purchasedQuantity ?? 1,
     item.desiredUnitPriceCents ?? (item.plannedQuantity === null && item.checked ? item.unitPriceCents : null),
     "copied",
+    item.quantityUnit,
   ))
   const list = { ...createShoppingList(id), items }
   getEstimatedTotals(list)
@@ -155,12 +165,18 @@ export function setPurchaseDetails(
 
 export function getItemSubtotal(item: ShoppingItem): number | null {
   if (!item.checked || item.purchasedQuantity === null || item.unitPriceCents === null) return null
-  return item.purchasedQuantity * item.unitPriceCents
+  return item.quantityUnit === "kg" ? item.unitPriceCents : item.purchasedQuantity * item.unitPriceCents
 }
 
 export function getEstimatedItemSubtotal(item: ShoppingItem): number | null {
   if (item.plannedQuantity === null || item.desiredUnitPriceCents == null) return null
-  return item.plannedQuantity * item.desiredUnitPriceCents
+  return item.quantityUnit === "kg" ? item.desiredUnitPriceCents : item.plannedQuantity * item.desiredUnitPriceCents
+}
+
+export function getPricePerKilogramCents(portionCents: number | null | undefined, grams: number | null): bigint | null {
+  if (portionCents == null || grams === null || grams <= 0) return null
+  const weight = BigInt(grams)
+  return (BigInt(portionCents) * BigInt(gramsPerKilogram) + weight / 2n) / weight
 }
 
 export function getEstimatedTotals(list: ShoppingList) {
@@ -235,6 +251,7 @@ function createPlannedItem(
   plannedQuantity: number,
   desiredUnitPriceCents: number | null,
   plannedQuantitySource: ShoppingItem["plannedQuantitySource"],
+  unit: ItemUnit = "un",
 ): ShoppingItem {
   requireQuantity(plannedQuantity)
   requirePrice(desiredUnitPriceCents)
@@ -243,8 +260,9 @@ function createPlannedItem(
   return {
     id,
     name: trimmedName,
+    ...(unit === "kg" && { quantityUnit: unit }),
     plannedQuantity,
-    plannedQuantitySource,
+    plannedQuantitySource: unit === "kg" && plannedQuantitySource === "default" ? "entered" : plannedQuantitySource,
     desiredUnitPriceCents,
     checked: false,
     purchasedQuantity: null,

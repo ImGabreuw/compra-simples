@@ -6,7 +6,7 @@ import {
 } from "../../application/data-transfer-actions.ts"
 import { checkTransferSize, TransferError } from "../../application/transfer-json.ts"
 import type { ShoppingList } from "../../domain/shopping-list.ts"
-import { formatCurrency } from "../lib/amount.ts"
+import { formatCurrency, formatItemQuantity, formatPricePerKilogram } from "../lib/amount.ts"
 import { Button } from "./ui/button.tsx"
 import { Input } from "./ui/input.tsx"
 import { Label } from "./ui/label.tsx"
@@ -222,7 +222,10 @@ export function DataTransfer({ mode, actions, pending, onPendingChange, onListIm
                   <li key={item.id} className="flex flex-wrap justify-between gap-2 px-3 py-2.5 text-sm">
                     <span className="min-w-0 font-medium break-words">{item.name}</span>
                     <span className="text-muted-foreground">
-                      {item.plannedQuantity} un.{item.desiredUnitPriceCents != null && ` · ${formatCurrency(item.desiredUnitPriceCents)} por un.`}
+                      {formatItemQuantity(item.plannedQuantity ?? 1, item.quantityUnit ?? "un")}
+                      {item.desiredUnitPriceCents != null && ` · ${item.quantityUnit === "kg"
+                        ? formatPricePerKilogram(item.desiredUnitPriceCents, item.plannedQuantity)
+                        : `${formatCurrency(item.desiredUnitPriceCents)} por un.`}`}
                     </span>
                   </li>
                 ))}

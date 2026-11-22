@@ -6,12 +6,17 @@ import { interactionEventVersion, type AnalyticsSource } from "../indexeddb/anal
 type Params = Record<string, string | number | undefined>
 export type Ga4Event = { name: string; params: Params }
 
+function amount(item: ShoppingItem, quantity: number | null, price: number | null | undefined): Params {
+  return item.quantityUnit === "kg"
+    ? { weight_grams: quantity ?? undefined, portion_price_cents: price ?? undefined }
+    : { quantity: quantity ?? undefined, unit_price_cents: price ?? undefined }
+}
+
 function planned(item: ShoppingItem): Params {
   return {
-    quantity: item.plannedQuantity ?? undefined,
+    ...amount(item, item.plannedQuantity, item.desiredUnitPriceCents),
     quantity_source: item.plannedQuantitySource ?? "unknown",
     has_price: Number(item.desiredUnitPriceCents != null),
-    unit_price_cents: item.desiredUnitPriceCents ?? undefined,
     checked: Number(item.checked),
   }
 }
@@ -20,9 +25,8 @@ function purchased(item: ShoppingItem): Params {
   const price = item.checked ? item.unitPriceCents : null
   return {
     checked: Number(item.checked),
-    quantity: item.checked ? item.purchasedQuantity ?? undefined : undefined,
+    ...amount(item, item.checked ? item.purchasedQuantity : null, price),
     has_price: Number(price !== null),
-    unit_price_cents: price ?? undefined,
     price_source: price === null ? undefined : item.unitPriceSource ?? "unknown",
     subtotal_cents: getItemSubtotal(item) ?? undefined,
   }

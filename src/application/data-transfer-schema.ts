@@ -5,7 +5,9 @@ import {
 import type { CheckLocation, StoredShoppingEvent } from "./shopping-events.ts"
 import { DecimalToken, invalid, parseTransfer } from "./transfer-json.ts"
 
-export type PortableItem = { name: string; quantity?: number; desiredUnitPriceCents?: number | null }
+export type PortableItem =
+  | { name: string; quantity?: number; desiredUnitPriceCents?: number | null; weightGrams?: never }
+  | { name: string; weightGrams: number; desiredTotalPriceCents?: number | null }
 export type PortableList = { format: "compra-simples-list"; version: 1; items: PortableItem[] }
 export type BackupList = { createdAt: number; revision: number; list: ShoppingList }
 export type BackupData = { shoppingLists: BackupList[]; shoppingEvents: StoredShoppingEvent[] }
@@ -88,9 +90,21 @@ export function readPortableList(source: string): PortableList {
   if (root.version !== 1) invalid("version", "versão de lista incompatível")
   if (Array.isArray(root.items) && root.items.length > portableListMaxItems) invalid("items", "limite de 1.000 produtos")
   const items = array(root.items, "items", (value, path): PortableItem => {
-    const row = fields(value, path, ["name"], ["quantity", "desiredUnitPriceCents"])
+    const weighted = value !== null && typeof value === "object" && "weightGrams" in value
+    const row = weighted
+      ? fields(value, path, ["name", "weightGrams"], ["desiredTotalPriceCents"])
+      : fields(value, path, ["name"], ["quantity", "desiredUnitPriceCents"])
     const name = text(row.name, path + ".name").trim()
     if (controls.test(row.name as string)) invalid(path + ".name", "use uma única linha")
+    if (weighted) {
+      return {
+        name,
+        weightGrams: integer(row.weightGrams, path + ".weightGrams", 1),
+        ...(row.desiredTotalPriceCents !== undefined && {
+          desiredTotalPriceCents: nullableInteger(row.desiredTotalPriceCents, path + ".desiredTotalPriceCents"),
+        }),
+      }
+    }
     return {
       name,
       ...(row.quantity !== undefined && { quantity: integer(row.quantity, path + ".quantity", 1) }),
@@ -102,15 +116,19 @@ export function readPortableList(source: string): PortableList {
   if (!items.length) invalid("items", "inclua ao menos um produto")
   let total = 0
   for (const [index, item] of items.entries()) {
-    total += (item.quantity ?? 1) * (item.desiredUnitPriceCents ?? 0)
-    if (!Number.isSafeInteger(total)) invalid(`items[${index}].desiredUnitPriceCents`, "estimativa acima do limite")
+    const weighted = item.weightGrams !== undefined
+    total += weighted ? item.desiredTotalPriceCents ?? 0 : (item.quantity ?? 1) * (item.desiredUnitPriceCents ?? 0)
+    if (!Number.isSafeInteger(total)) {
+      const priceField = weighted ? "desiredTotalPriceCents" : "desiredUnitPriceCents"
+      invalid(`items[${index}].${priceField}`, "estimativa acima do limite")
+    }
   }
   return { format: "compra-simples-list", version: 1, items }
 }
 
 function readItem(value: unknown, path: string): ShoppingItem {
   const row = fields(value, path, ["id", "name", "plannedQuantity", "checked", "purchasedQuantity", "unitPriceCents"],
-    ["desiredUnitPriceCents", "plannedQuantitySource", "unitPriceSource"])
+    ["desiredUnitPriceCents", "plannedQuantitySource", "unitPriceSource", "quantityUnit"])
   const item: ShoppingItem = {
     id: id(row.id, path + ".id"),
     name: text(row.name, path + ".name"),
@@ -120,9 +138,15 @@ function readItem(value: unknown, path: string): ShoppingItem {
     purchasedQuantity: nullableInteger(row.purchasedQuantity, path + ".purchasedQuantity", 1),
     unitPriceCents: nullableInteger(row.unitPriceCents, path + ".unitPriceCents"),
   }
+  if (row.quantityUnit !== undefined) {
+    if (row.quantityUnit !== "kg") invalid(path + ".quantityUnit", "unidade inválida")
+    item.quantityUnit = "kg"
+    if (item.plannedQuantity === null) invalid(path + ".plannedQuantity", "informe o peso em gramas")
+  }
   if (row.plannedQuantitySource !== undefined) {
     item.plannedQuantitySource = choice(row.plannedQuantitySource, path + ".plannedQuantitySource", ["default", "entered", "copied"] as const)
-    if (item.plannedQuantity === null || (item.plannedQuantitySource === "default" && item.plannedQuantity !== 1)) {
+    if (item.plannedQuantity === null
+      || (item.plannedQuantitySource === "default" && (item.quantityUnit === "kg" || item.plannedQuantity !== 1))) {
       invalid(path + ".plannedQuantitySource", "origem incompatível com a quantidade")
     }
   }

@@ -100,7 +100,7 @@ Para testar no DebugView, use o Measurement ID de uma propriedade de teste e def
 | Configuração no GA4 | Parâmetros |
 |---|---|
 | Dimensões de evento | `stage`, `previous_stage`, `list_status`, `field`, `quantity_source`, `price_source`, `has_price`, `checked`, `reason`, `list_kind`, `result`, `accuracy_band` e `delay_band` |
-| Métricas de evento | `quantity`, `unit_price_cents`, `subtotal_cents`, `total_cents`, `bought_count` e `unbought_count` |
+| Métricas de evento | `quantity`, `unit_price_cents`, `weight_grams`, `portion_price_cents`, `subtotal_cents`, `total_cents`, `bought_count` e `unbought_count` |
 
 Use o nome do evento no filtro ao consultar preços e quantidades. Os mesmos campos representam valores planejados em `list_item_added` e valores registrados na compra em `shopping_item_reviewed`. Os campos com prefixo `before_` preservam o valor anterior nas edições. `shopping_item_reviewed` inclui também os valores planejados com o prefixo `planned_`. Os valores monetários usam centavos. A implementação atual mantém a análise de preços agregada até a introdução de um catálogo para gerar `product_key`.
 

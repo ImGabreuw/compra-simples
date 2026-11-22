@@ -15,7 +15,7 @@ import {
   startReview,
   startShopping,
 } from "../domain/shopping-list.ts"
-import type { PurchaseDetails, ShoppingItem, ShoppingList } from "../domain/shopping-list.ts"
+import type { ItemUnit, PurchaseDetails, ShoppingItem, ShoppingList } from "../domain/shopping-list.ts"
 import { shoppingEventVersion, type CheckLocation, type ShoppingEvent, type ShoppingEventData } from "./shopping-events.ts"
 import type { ShoppingListChange, ShoppingListRepository } from "./shopping-list-repository.ts"
 
@@ -105,9 +105,10 @@ export function createShoppingListActions(
       quantity: number,
       desiredUnitPriceCents: number | null = null,
       quantitySource: "default" | "entered" = "entered",
+      unit: ItemUnit = "un",
     ) {
       return edit(listId, previous => {
-        const list = addPlannedItem(previous, newId(), name, quantity, desiredUnitPriceCents, quantitySource)
+        const list = addPlannedItem(previous, newId(), name, quantity, desiredUnitPriceCents, quantitySource, unit)
         return { list, events: [event(previous, { name: "list_item_added", item: list.items[list.items.length - 1] })] }
       })
     },
