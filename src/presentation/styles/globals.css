@@ -87,7 +87,7 @@ html {
 
   .composer-fields {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 4.5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(7rem, .8fr);
     align-items: end;
     gap: 0.75rem;
   }
@@ -96,7 +96,7 @@ html {
 
   @container (width >= 550px) {
     .composer-fields {
-      grid-template-columns: minmax(9rem, 1fr) minmax(9.5rem, 0.6fr) 4rem auto;
+      grid-template-columns: minmax(9rem, 1fr) minmax(8.75rem, 0.6fr) 8rem auto;
     }
     .composer-product, .composer-submit { grid-column: auto; }
   }

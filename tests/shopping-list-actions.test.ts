@@ -5,7 +5,7 @@ import { createShoppingListActions } from "../src/application/shopping-list-acti
 import type { CheckLocation, ShoppingEvent } from "../src/application/shopping-events.ts"
 import type { SavedShoppingList, ShoppingListRepository } from "../src/application/shopping-list-repository.ts"
 import { projectGa4Event } from "../src/infrastructure/analytics/ga4-events.ts"
-import { getPurchaseTotals } from "../src/domain/shopping-list.ts"
+import { getEstimatedTotals, getPurchaseTotals } from "../src/domain/shopping-list.ts"
 
 function setup(locate?: () => Promise<CheckLocation>) {
   const records = new Map<string, SavedShoppingList>()
@@ -132,6 +132,40 @@ test("removing items while shopping updates the total and keeps a valid draft an
     shoppingEvents,
   }))
   assert.equal(backup.shoppingEvents.filter(event => event.name === "list_item_removed").length, 2)
+})
+
+test("weight items use portion prices for estimates, checkout, analytics and restored receipts", async () => {
+  const { actions, events } = setup()
+  const { id } = await actions.open()
+  const added = await actions.addItem(id, "Tomate", 750, 750, "entered", "kg")
+  const itemId = added.items[0].id
+  assert.equal(added.items[0].quantityUnit, "kg")
+  assert.equal(getEstimatedTotals(added).totalCents, 750)
+  const changed = await actions.setPlannedQuantity(id, itemId, 900)
+  assert.equal(getEstimatedTotals(changed).totalCents, 750)
+  await actions.startShopping(id)
+  const marked = await actions.setItemChecked(id, itemId, true)
+  assert.equal(marked.items[0].purchasedQuantity, 900)
+  assert.equal(getPurchaseTotals(marked).totalCents, 750)
+  await actions.startReview(id)
+  const completed = await actions.complete(id, { [itemId]: { quantity: 800, unitPriceCents: 640, priceEntered: true } })
+  assert.equal(getPurchaseTotals(completed).totalCents, 640)
+  const receiptEvent = events.find(event => event.name === "purchase_completed")
+  assert.ok(receiptEvent)
+  const params = projectGa4Event({ ...receiptEvent, revision: 7 }, 1)?.value.params
+  assert.equal(params?.weight_grams, 800)
+  assert.equal(params?.portion_price_cents, 640)
+  assert.equal(params?.unit_price_cents, undefined)
+  const backup = readBackup(JSON.stringify({
+    format: "compra-simples-backup", version: 1, exportedAt: "2026-11-22T12:00:00.000Z",
+    shoppingLists: [{ list: completed, createdAt: 1, revision: 7 }],
+    shoppingEvents: [{ ...receiptEvent, revision: 7 }],
+  }))
+  assert.equal(backup.shoppingLists[0].list.items[0].purchasedQuantity, 800)
+  const copied = await actions.buyAgain(completed)
+  assert.equal(copied.items[0].quantityUnit, "kg")
+  assert.equal(copied.items[0].plannedQuantity, 900)
+  assert.equal(getEstimatedTotals(copied).totalCents, 750)
 })
 
 test("location resolves after the check and stays associated with the original mark", async () => {

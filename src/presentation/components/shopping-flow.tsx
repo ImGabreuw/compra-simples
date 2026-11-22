@@ -8,11 +8,12 @@ import {
   getItemSubtotal,
   getPurchaseTotals,
   ShoppingListError,
+  type ItemUnit,
   type PurchaseDetails,
   type ShoppingItem,
   type ShoppingList,
 } from "../../domain/shopping-list.ts"
-import { formatCurrency, parsePrice, priceForInput } from "../lib/amount.ts"
+import { formatCurrency, formatItemQuantity, formatPricePerKilogram, parsePrice, parseQuantity, priceForInput, quantityForInput } from "../lib/amount.ts"
 import { cn } from "../lib/utils.ts"
 import { Button } from "./ui/button.tsx"
 import { Checkbox } from "./ui/checkbox.tsx"
@@ -57,7 +58,21 @@ function PriceInput({ onBlur, ...props }: ComponentProps<typeof Input>) {
   )
 }
 
+function QuantityInput({ unit, defaultQuantity, ...props }: ComponentProps<typeof Input> & {
+  unit: ItemUnit
+  defaultQuantity?: number
+}) {
+  return (
+    <Input
+      {...props}
+      {...(unit === "kg" ? { type: "text", inputMode: "decimal", placeholder: "0,750" } : { type: "number", min: 1, step: 1 })}
+      defaultValue={defaultQuantity === undefined ? "" : quantityForInput(defaultQuantity, unit)}
+    />
+  )
+}
+
 export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
+  const [unit, setUnit] = useState<ItemUnit>("un")
   const newQuantityEdited = useRef(false)
   const editedQuantities = useRef(new Set<string>())
 
@@ -66,11 +81,15 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
     const form = event.currentTarget
     const data = new FormData(form)
     const name = String(data.get("name"))
-    const quantity = Number(data.get("quantity"))
+    const quantityText = String(data.get("quantity") ?? "")
     const desiredPrice = String(data.get("desired-price"))
-    const quantitySource = !newQuantityEdited.current && quantity === 1 ? "default" : "entered"
-    if (await run("add", () => actions.addItem(list.id, name, quantity, parsePrice(desiredPrice), quantitySource))) {
+    if (await run("add", () => {
+      const quantity = parseQuantity(quantityText, unit)
+      const quantitySource = unit === "un" && !newQuantityEdited.current && quantity === 1 ? "default" : "entered"
+      return actions.addItem(list.id, name, quantity, parsePrice(desiredPrice), quantitySource, unit)
+    })) {
       form.reset()
+      setUnit("un")
       newQuantityEdited.current = false
       form.querySelector("input")?.focus()
     }
@@ -87,22 +106,39 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
           </div>
           <div className={fieldGroup}>
             <Label htmlFor="desired-price" className="flex-wrap gap-x-1.5 gap-y-0.5">
-              Preço por un. <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
+              {unit === "kg" ? "Preço total" : "Preço por un."} <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
             </Label>
-            <PriceInput id="desired-price" name="desired-price" />
+            <PriceInput key={unit} id="desired-price" name="desired-price"
+              aria-describedby={unit === "kg" ? "portion-price-help" : undefined} />
           </div>
           <div className={fieldGroup}>
-            <Label htmlFor="product-quantity">Un.</Label>
-            <Input
-              id="product-quantity" name="quantity" type="number" min="1" step="1" defaultValue="1" required
-              onChange={() => { newQuantityEdited.current = true }}
-            />
+            <Label htmlFor="product-quantity">{unit === "kg" ? "Peso" : "Quantidade"}</Label>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+              <QuantityInput
+                key={unit} id="product-quantity" name="quantity" unit={unit}
+                className="px-2"
+                defaultQuantity={unit === "un" ? 1 : undefined} required
+                onChange={() => { newQuantityEdited.current = true }}
+              />
+              <select
+                aria-label="Unidade de medida" value={unit} disabled={!!pending.add}
+                className="min-h-11 rounded-md border border-input bg-card px-1.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                onChange={event => {
+                  setUnit(event.currentTarget.value === "kg" ? "kg" : "un")
+                  newQuantityEdited.current = false
+                }}
+              >
+                <option value="un">Un.</option>
+                <option value="kg">kg</option>
+              </select>
+            </div>
           </div>
           <Button type="submit" disabled={!!pending.add} className="composer-submit">
             <Plus aria-hidden="true" />
             Adicionar
           </Button>
         </div>
+        {unit === "kg" && <p id="portion-price-help" className="mt-2 text-xs text-muted-foreground">Informe o valor para o peso indicado.</p>}
         <InlineError message={errors.add} />
       </form>
 
@@ -118,11 +154,13 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
               const priceKey = `desired-price-${item.id}`
               const quantityKey = `planned-quantity-${item.id}`
               const estimatedSubtotal = getEstimatedItemSubtotal(item)
+              const itemUnit = item.quantityUnit ?? "un"
+              const planned = item.plannedQuantity ?? item.purchasedQuantity ?? 1
+              const pricePerKg = itemUnit === "kg" ? formatPricePerKilogram(item.desiredUnitPriceCents, item.plannedQuantity) : null
               return (
                 <li key={item.id} className="px-4 pt-2 pb-4 sm:px-5">
                   <div className="flex min-h-11 items-center gap-3">
                     <p className="min-w-0 flex-1 break-words font-semibold">{item.name}</p>
-                    {item.checked && <span className="text-sm font-medium text-muted-foreground">Comprado</span>}
                     <Button
                       size="icon" variant="ghost"
                       className="-mr-2 self-start text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
@@ -132,12 +170,16 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                       <Trash2 aria-hidden="true" className="size-5" />
                     </Button>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_4.5rem] items-end gap-3 sm:grid-cols-[minmax(0,11rem)_5rem_minmax(0,1fr)]">
+                  <div className={cn(
+                    "grid items-end gap-3",
+                    itemUnit === "kg" ? "grid-cols-[minmax(0,1fr)_5.5rem] sm:grid-cols-[minmax(0,11rem)_5.5rem_minmax(0,1fr)]"
+                      : "grid-cols-[minmax(0,1fr)_4.5rem] sm:grid-cols-[minmax(0,11rem)_5rem_minmax(0,1fr)]",
+                  )}>
                     <div className={fieldGroup}>
-                      <Label htmlFor={priceKey}>Preço</Label>
+                      <Label htmlFor={priceKey}>{itemUnit === "kg" ? "Preço total" : "Preço"}</Label>
                       <PriceInput
                         id={priceKey}
-                        aria-label={`Preço desejado por unidade de ${item.name}`}
+                        aria-label={`${itemUnit === "kg" ? "Preço total" : "Preço desejado por unidade"} de ${item.name}`}
                         aria-invalid={!!errors[priceKey]}
                         defaultValue={priceForInput(item.desiredUnitPriceCents ?? null)}
                         onBlur={event => {
@@ -149,24 +191,32 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
                       />
                     </div>
                     <div className={fieldGroup}>
-                      <Label htmlFor={quantityKey}>Un.</Label>
-                      <Input
-                        id={quantityKey} type="number" min="1" step="1"
-                        aria-label={`Quantidade na lista de ${item.name}`}
+                      <Label htmlFor={quantityKey}>{itemUnit === "kg" ? "Peso (kg)" : "Un."}</Label>
+                      <QuantityInput
+                        id={quantityKey} unit={itemUnit}
+                        aria-label={`${itemUnit === "kg" ? "Peso em kg" : "Quantidade na lista"} de ${item.name}`}
                         aria-invalid={!!errors[key]}
-                        defaultValue={item.plannedQuantity ?? item.purchasedQuantity ?? 1}
+                        defaultQuantity={planned}
                         onChange={() => editedQuantities.current.add(item.id)}
                         onBlur={event => {
-                          const quantity = Number(event.currentTarget.value)
+                          const field = event.currentTarget
+                          const value = field.value
                           const edited = editedQuantities.current.delete(item.id)
-                          if (quantity !== (item.plannedQuantity ?? item.purchasedQuantity ?? 1)
+                          if (value !== quantityForInput(planned, itemUnit)
                             || (edited && item.plannedQuantitySource !== "entered") || errors[key]) {
-                            void run(key, () => actions.setPlannedQuantity(list.id, item.id, quantity))
+                            void run(key, () => {
+                              const quantity = parseQuantity(value, itemUnit)
+                              field.value = quantityForInput(quantity, itemUnit)
+                              return actions.setPlannedQuantity(list.id, item.id, quantity)
+                            })
                           }
                         }}
                       />
                     </div>
-                    {estimatedSubtotal !== null && (item.plannedQuantity ?? 0) > 1 && (
+                    {pricePerKg && (
+                      <p className="col-span-2 text-right text-sm font-semibold break-words tabular-nums sm:col-span-1 sm:self-center">{pricePerKg}</p>
+                    )}
+                    {itemUnit === "un" && estimatedSubtotal !== null && (item.plannedQuantity ?? 0) > 1 && (
                       <p className="col-span-2 text-right text-sm break-words text-muted-foreground sm:col-span-1 sm:self-center">
                         <span>Subtotal </span>
                         <span className="font-semibold tabular-nums text-foreground">{formatCurrency(estimatedSubtotal)}</span>
@@ -199,24 +249,27 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
           const id = `shopping-${item.id}`
           const quantity = (item.checked ? item.purchasedQuantity : item.plannedQuantity)
             ?? item.plannedQuantity ?? item.purchasedQuantity ?? 1
+          const itemUnit = item.quantityUnit ?? "un"
+          const price = itemUnit === "kg" ? formatPricePerKilogram(item.desiredUnitPriceCents, item.plannedQuantity)
+            : item.desiredUnitPriceCents == null ? null : `${formatCurrency(item.desiredUnitPriceCents)} por un.`
           return (
             <li key={item.id}>
               <Label htmlFor={id} className="flex min-h-[4.5rem] cursor-pointer items-center gap-3.5 px-4 py-3.5 hover:bg-muted/65 sm:px-5">
                 <Checkbox
                   id={id} className={neutralCheck} aria-label={item.name} checked={item.checked} disabled={!!pending[key]}
-                  aria-describedby={item.desiredUnitPriceCents == null ? `${id}-units` : `${id}-units ${id}-price`}
+                  aria-describedby={price === null ? `${id}-units` : `${id}-units ${id}-price`}
                   onCheckedChange={checked => void run(key, () => actions.setItemChecked(list.id, item.id, checked === true))}
                 />
                 <span className="min-w-0 flex-1">
                   <span className={cn("block text-base leading-snug font-semibold break-words", item.checked && "text-muted-foreground line-through")}>{item.name}</span>
-                  {item.desiredUnitPriceCents != null && (
+                  {price !== null && (
                     <span id={`${id}-price`} className="mt-1.5 block text-sm tabular-nums text-muted-foreground">
                       <span className="sr-only">Preço de referência </span>
-                      {formatCurrency(item.desiredUnitPriceCents)} por un.
+                      {price}
                     </span>
                   )}
                 </span>
-                <span id={`${id}-units`} className="shrink-0 rounded-md bg-muted px-2 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">{quantity} un.</span>
+                <span id={`${id}-units`} className="shrink-0 rounded-md bg-muted px-2 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">{formatItemQuantity(quantity, itemUnit)}</span>
               </Label>
               {errors[key] && <div className="px-4 pb-3"><InlineError message={errors[key]} /></div>}
             </li>
@@ -227,14 +280,10 @@ export function Shopping({ list, actions, run, pending, errors }: FlowProps) {
   )
 }
 
-function readDetails(data: FormData, itemId: string, priceEntered = false): PurchaseDetails {
-  const quantity = Number(data.get(`quantity-${itemId}`))
-  if (!Number.isSafeInteger(quantity) || quantity < 1) {
-    throw new ShoppingListError("Informe uma quantidade inteira maior que zero.")
-  }
+function readDetails(data: FormData, item: ShoppingItem, priceEntered = false): PurchaseDetails {
   return {
-    quantity,
-    unitPriceCents: parsePrice(String(data.get(`price-${itemId}`) ?? "")),
+    quantity: parseQuantity(String(data.get(`quantity-${item.id}`) ?? ""), item.quantityUnit ?? "un"),
+    unitPriceCents: parsePrice(String(data.get(`price-${item.id}`) ?? "")),
     priceEntered,
   }
 }
@@ -278,16 +327,16 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
     visibleBlockers.current = next
   }, [analytics, invalidDetails, missingPriceShown, waitingForItems])
 
-  function previewItem(form: HTMLFormElement | null, itemId: string) {
+  function previewItem(form: HTMLFormElement | null, item: ShoppingItem) {
     if (!form) return
     let details
     try {
-      details = readDetails(new FormData(form), itemId)
+      details = readDetails(new FormData(form), item)
     } catch (error) {
       if (!(error instanceof ShoppingListError)) throw error
       details = null
     }
-    setDrafts(current => ({ ...current, [itemId]: details }))
+    setDrafts(current => ({ ...current, [item.id]: details }))
   }
 
   function saveItem(form: HTMLFormElement | null, item: ShoppingItem) {
@@ -295,11 +344,12 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
     const data = new FormData(form)
     const key = `receipt-${item.id}`
     const priceEntered = editedPrices.current.has(item.id)
-    const unchanged = Number(data.get(`quantity-${item.id}`)) === item.purchasedQuantity
+    const unchanged = item.purchasedQuantity !== null
+      && data.get(`quantity-${item.id}`) === quantityForInput(item.purchasedQuantity, item.quantityUnit ?? "un")
       && data.get(`price-${item.id}`) === priceForInput(item.unitPriceCents)
       && (!priceEntered || item.unitPriceCents === null || item.unitPriceSource === "entered")
     if (unchanged && !errors[key]) return
-    void run(key, () => actions.savePurchaseDetails(list.id, item.id, readDetails(data, item.id, priceEntered)))
+    void run(key, () => actions.savePurchaseDetails(list.id, item.id, readDetails(data, item, priceEntered)))
   }
 
   async function toggleItem(item: ShoppingItem, checked: boolean) {
@@ -320,7 +370,7 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
     const data = new FormData(event.currentTarget)
     void run("flow", () => {
       const receipt = Object.fromEntries(
-        list.items.filter(item => item.checked).map(item => [item.id, readDetails(data, item.id, editedPrices.current.has(item.id))]),
+        list.items.filter(item => item.checked).map(item => [item.id, readDetails(data, item, editedPrices.current.has(item.id))]),
       )
       return actions.complete(list.id, receipt)
     })
@@ -342,6 +392,8 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
             const qtyId = `quantity-${item.id}`
             const priceId = `price-${item.id}`
             const subtotal = getItemSubtotal(item)
+            const itemUnit = item.quantityUnit ?? "un"
+            const pricePerKg = itemUnit === "kg" ? formatPricePerKilogram(item.unitPriceCents, item.purchasedQuantity) : null
             return (
               <li key={item.id} className="px-4 py-3.5 sm:px-5">
                 <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -363,35 +415,39 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
                   </Label>
                 </div>
                 {item.checked && (
-                  <div className="mt-2 grid grid-cols-[minmax(0,1.12fr)_3.25rem_minmax(0,1fr)] items-end gap-2 min-[380px]:grid-cols-[minmax(0,1.12fr)_4rem_minmax(0,1fr)] sm:gap-3">
+                  <div className={cn(
+                    "mt-2 grid items-end gap-2 sm:gap-3",
+                    itemUnit === "kg" ? "grid-cols-[minmax(0,1fr)_minmax(4.25rem,0.6fr)_minmax(0,1fr)]"
+                      : "grid-cols-[minmax(0,1.12fr)_3.25rem_minmax(0,1fr)] min-[380px]:grid-cols-[minmax(0,1.12fr)_4rem_minmax(0,1fr)]",
+                  )}>
                     <div className={fieldGroup}>
-                      <Label htmlFor={priceId}>Preço por un.</Label>
+                      <Label htmlFor={priceId}>{itemUnit === "kg" ? "Preço total" : "Preço por un."}</Label>
                       <PriceInput
                         id={priceId} name={priceId} className="px-2 sm:px-3"
-                        aria-label={`Preço unitário de ${item.name}`} aria-invalid={item.unitPriceCents === null}
+                        aria-label={`${itemUnit === "kg" ? "Preço total pago" : "Preço unitário"} de ${item.name}`} aria-invalid={item.unitPriceCents === null}
                         defaultValue={priceForInput(savedItem.unitPriceCents)} required
                         onChange={event => {
                           editedPrices.current.add(item.id)
-                          previewItem(event.currentTarget.form, item.id)
+                          previewItem(event.currentTarget.form, item)
                         }}
                         onBlur={event => saveItem(event.currentTarget.form, savedItem)}
                       />
                     </div>
                     <div className={fieldGroup}>
-                      <Label htmlFor={qtyId}>Un.</Label>
-                      <Input
+                      <Label htmlFor={qtyId}>{itemUnit === "kg" ? "Peso (kg)" : "Un."}</Label>
+                      <QuantityInput
                         id={qtyId} name={qtyId} className="px-2 sm:px-3"
-                        aria-label={`Quantidade comprada de ${item.name}`} type="number" min="1" step="1" required
-                        defaultValue={savedItem.purchasedQuantity ?? 1}
-                        onChange={event => previewItem(event.currentTarget.form, item.id)}
+                        aria-label={`${itemUnit === "kg" ? "Peso comprado em kg" : "Quantidade comprada"} de ${item.name}`}
+                        unit={itemUnit} required defaultQuantity={savedItem.purchasedQuantity ?? 1}
+                        onChange={event => previewItem(event.currentTarget.form, item)}
                         onBlur={event => saveItem(event.currentTarget.form, savedItem)}
                       />
                     </div>
                     {subtotal !== null && Number.isSafeInteger(subtotal) && (
                       <dl className={cn(fieldGroup, "text-right")}>
-                        <dt className="text-xs font-medium text-muted-foreground">Total</dt>
+                        <dt className="text-xs font-medium text-muted-foreground">{pricePerKg ? "Preço por kg" : "Total"}</dt>
                         <dd className="grid min-h-11 content-center rounded-lg bg-muted px-2 py-1 text-sm font-semibold break-all tabular-nums sm:px-3 sm:text-base">
-                          {formatCurrency(subtotal)}
+                          {pricePerKg ?? formatCurrency(subtotal)}
                         </dd>
                       </dl>
                     )}
@@ -481,6 +537,8 @@ export function ReadOnlyReview({ list, date }: { list: ShoppingList; date?: numb
           {items.map(item => {
             const price = item.checked ? item.unitPriceCents : item.desiredUnitPriceCents
             const quantity = item.checked ? item.purchasedQuantity : item.plannedQuantity
+            const itemUnit = item.quantityUnit ?? "un"
+            const pricePerKg = itemUnit === "kg" ? formatPricePerKilogram(price, quantity) : null
             const subtotal = estimated ? getEstimatedItemSubtotal(item) : getItemSubtotal(item)
 
             return (
@@ -492,13 +550,13 @@ export function ReadOnlyReview({ list, date }: { list: ShoppingList; date?: numb
                 <dl className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-1.5 text-sm tabular-nums">
                   {price != null && (
                     <div className="min-w-0">
-                      <dt className="text-xs text-muted-foreground">Preço por un.</dt>
-                      <dd className="break-all">{formatCurrency(price)}</dd>
+                      <dt className="text-xs text-muted-foreground">{itemUnit === "kg" ? "Preço por kg" : "Preço por un."}</dt>
+                      <dd className="break-all">{pricePerKg ?? formatCurrency(price)}</dd>
                     </div>
                   )}
                   <div>
-                    <dt className="text-xs text-muted-foreground">Un.</dt>
-                    <dd>{quantity ?? 1}</dd>
+                    <dt className="text-xs text-muted-foreground">{itemUnit === "kg" ? "Peso" : "Un."}</dt>
+                    <dd>{itemUnit === "kg" ? formatItemQuantity(quantity ?? 1, itemUnit) : quantity ?? 1}</dd>
                   </div>
                   {subtotal !== null && (
                     <div className="ml-auto min-w-0 text-right">

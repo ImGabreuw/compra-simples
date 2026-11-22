@@ -41,6 +41,14 @@ test("portable list accepts omissions and zero while preserving accents, order, 
   ])
 })
 
+test("portable list accepts measured items and rejects mixing weight with counted units", () => {
+  const weighed = { name: "Tomate", weightGrams: 750, desiredTotalPriceCents: 750 }
+  const source = { ...listTransferExample, items: [weighed] }
+  assert.deepEqual(readPortableList(JSON.stringify(source)).items, [weighed])
+  assert.throws(() => readPortableList(JSON.stringify({ ...source, items: [{ ...weighed, quantity: 3 }] })), /quantity/)
+  assert.throws(() => readPortableList(JSON.stringify({ ...source, items: [{ ...weighed, weightGrams: 0.75 }] })), /weightGrams/)
+})
+
 test("portable list rejects ambiguous input and amounts before interpreting them as integers", () => {
   const wrap = (row: string) => '{"format":"compra-simples-list","version":1,"items":[' + row + ']}'
   for (const quantity of ["0", "-1", "1.5", "1.0", "1e0", "9007199254740991.1", "9007199254740992", "null", "true", '"1"']) {

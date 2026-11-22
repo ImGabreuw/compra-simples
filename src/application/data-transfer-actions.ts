@@ -14,6 +14,7 @@ export const listTransferExample: PortableList = {
     { name: "Ovos", quantity: 12 },
     { name: "Arroz", quantity: 1, desiredUnitPriceCents: 2590 },
     { name: "Tomate" },
+    { name: "Banana", weightGrams: 750, desiredTotalPriceCents: 750 },
   ],
 }
 
@@ -30,21 +31,35 @@ const listTransferSchema = {
       minItems: 1,
       maxItems: portableListMaxItems,
       items: {
-        type: "object",
-        required: ["name"],
-        additionalProperties: false,
-        properties: {
-          name: { type: "string", pattern: "\\S" },
-          quantity: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-          desiredUnitPriceCents: { type: ["integer", "null"], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-        },
+        oneOf: [
+          {
+            type: "object",
+            required: ["name"],
+            additionalProperties: false,
+            properties: {
+              name: { type: "string", pattern: "\\S" },
+              quantity: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+              desiredUnitPriceCents: { type: ["integer", "null"], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+            },
+          },
+          {
+            type: "object",
+            required: ["name", "weightGrams"],
+            additionalProperties: false,
+            properties: {
+              name: { type: "string", pattern: "\\S" },
+              weightGrams: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+              desiredTotalPriceCents: { type: ["integer", "null"], minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+            },
+          },
+        ],
       },
     },
   },
 }
 
 export const listTransferPrompt = [
-  'Transcreva a lista da foto na mesma ordem. Responda apenas com JSON válido, sem cercas de código, seguindo o JSON Schema abaixo. Use name para o produto. Inclua quantity somente para um número inteiro de unidades claramente escrito. Preserve medidas no nome, como "Arroz 5 kg". Inclua desiredUnitPriceCents apenas para um preço por unidade claramente indicado. R$ 25,90 vira 2590. Omita quantidades e preços incertos. Se o nome estiver ilegível, peça confirmação antes de gerar o JSON.',
+  'Transcreva a lista da foto na mesma ordem. Responda apenas com JSON válido, sem cercas de código, seguindo o JSON Schema abaixo. Use name para o produto. Para contagem, inclua quantity somente para um número inteiro de unidades e desiredUnitPriceCents somente para o preço por unidade. Se a compra for por peso, use weightGrams (0,750 kg vira 750) e, quando indicado, desiredTotalPriceCents para o preço total desse peso. Preserve no nome o peso que descreve uma embalagem, como "Arroz 5 kg". R$ 25,90 vira 2590. Omita quantidades e preços incertos. Se o nome estiver ilegível, peça confirmação antes de gerar o JSON.',
   `Exemplo de saída\n${JSON.stringify(listTransferExample, null, 2)}`,
   `JSON Schema\n${JSON.stringify(listTransferSchema, null, 2)}`,
 ].join("\n\n")
@@ -72,11 +87,15 @@ export function createDataTransferActions(repository: BackupRepository, shopping
       const portable: PortableList = {
         format: "compra-simples-list",
         version: 1,
-        items: list.items.map(item => ({
+        items: list.items.map(item => item.quantityUnit === "kg" && item.plannedQuantity !== null ? {
+          name: item.name,
+          weightGrams: item.plannedQuantity,
+          ...(item.desiredUnitPriceCents != null && { desiredTotalPriceCents: item.desiredUnitPriceCents }),
+        } : {
           name: item.name,
           ...(item.plannedQuantity !== null && item.plannedQuantitySource !== "default" && { quantity: item.plannedQuantity }),
           ...(item.desiredUnitPriceCents != null && { desiredUnitPriceCents: item.desiredUnitPriceCents }),
-        })),
+        }),
       }
       const encoded = encodeTransfer("list", portable)
       readPortableList(encoded)
@@ -85,12 +104,12 @@ export function createDataTransferActions(repository: BackupRepository, shopping
     previewShoppingListImport(source: string): ShoppingListPreview {
       const portable = readPortableList(source)
       const draft = createShoppingList(newId())
-      const items = portable.items.map(item => addPlannedItem(
-        draft, newId(), item.name, item.quantity, item.desiredUnitPriceCents ?? null,
-      ).items[0])
+      const items = portable.items.map(item => item.weightGrams !== undefined
+        ? addPlannedItem(draft, newId(), item.name, item.weightGrams, item.desiredTotalPriceCents ?? null, "entered", "kg").items[0]
+        : addPlannedItem(draft, newId(), item.name, item.quantity, item.desiredUnitPriceCents ?? null).items[0])
       const list = { ...draft, items }
       const totals = getEstimatedTotals(list)
-      return { list, defaults: portable.items.filter(item => item.quantity === undefined).length, totals }
+      return { list, defaults: portable.items.filter(item => item.weightGrams === undefined && item.quantity === undefined).length, totals }
     },
     importShoppingList(preview: ShoppingListPreview) {
       return shopping.importDraft(preview.list)

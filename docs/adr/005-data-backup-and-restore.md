@@ -13,7 +13,7 @@ Usar dois formatos JSON UTF-8 versionados. O **backup completo** restaura os dad
 | Formato | Conteúdo | Resultado da importação |
 |---|---|---|
 | `compra-simples-backup` | Todas as listas persistidas, em qualquer etapa, e seus eventos. Preserva IDs, ordem dos itens, datas, revisões, marcações, quantidades e preços planejados e pagos. Inclui itens removidos no histórico, cópias das compras concluídas e observações de localização já capturadas. | **Adicionar dados** preserva os registros atuais e incorpora os compatíveis. **Substituir dados** restaura o conjunto inteiro após confirmação explícita. |
-| `compra-simples-list` | Produtos na ordem da lista, unidades planejadas e preço de referência por unidade quando disponível. A exportação pode partir de um rascunho, uma lista concluída ou uma lista arquivada. | **Criar lista** gera novos IDs e abre a tela **Lista**, com os itens desmarcados e os campos de compra vazios. |
+| `compra-simples-list` | Produtos na ordem da lista, quantidade em unidades ou peso em gramas e o preço de referência quando disponível. A exportação pode partir de um rascunho, uma lista concluída ou uma lista arquivada. | **Criar lista** gera novos IDs e abre a tela **Lista**, com os itens desmarcados e os campos de compra vazios. |
 
 A fila do GA4, o cache da PWA, as permissões do navegador e os metadados globais de concorrência pertencem à instalação. O backup restaura os eventos persistidos no histórico local. Os relatórios do GA4 continuam na propriedade que os recebeu. Dados ainda em edição entram na exportação depois de salvos. [ADR 004 da coleta de eventos](https://github.com/ImGabreuw/compra-simples/blob/a193470917cb2d2a705c455d77e434d4311d1ce9/docs/adr/004-product-analytics.md)
 
@@ -22,7 +22,7 @@ A fila do GA4, o cache da PWA, as permissões do navegador e os metadados globai
 Em **Minhas listas**, oferecer **Backup dos dados** e **Importar lista**. Exibir **Exportar lista** na lista aberta. Nomear os arquivos `compra-simples-backup-AAAA-MM-DD.json` e `compra-simples-lista-AAAA-MM-DD.json`. Ler o discriminador `format` para identificar o conteúdo. Se um backup for escolhido em **Importar lista**, orientar a abrir **Backup dos dados** e manter a confirmação de substituição nesse fluxo.
 
 - **Backup completo.** Mostrar a data do arquivo e as contagens de rascunhos, concluídas e arquivadas. Em **Adicionar dados**, informar o que será acrescentado, quantos registros são idênticos e se há conflitos. Em **Substituir dados**, informar quantas listas atuais serão removidas, oferecer **Exportar dados atuais** e pedir confirmação, inclusive para um backup vazio. Antes do download, explicar que quem tiver o arquivo pode ler os dados, inclusive locais de compra.
-- **Lista avulsa.** Aceitar **Selecionar arquivo** ou **Colar JSON**. Mostrar a ordem dos produtos, unidades, preços por unidade e quantidades que serão preenchidas com `1`. Pedir conferência com o papel quando a origem for uma transcrição. Exibir erros com a posição do item e o campo afetado para a pessoa corrigir a entrada. Salvar somente após **Criar lista**. A exportação de lista vazia fica indisponível. Para um item legado sem quantidade planejada, a exportação omite `quantity`.
+- **Lista avulsa.** Aceitar **Selecionar arquivo** ou **Colar JSON**. Mostrar a ordem dos produtos, unidades ou peso, preços de referência e quantidades que serão preenchidas com `1`. Pedir conferência com o papel quando a origem for uma transcrição. Exibir erros com a posição do item e o campo afetado para a pessoa corrigir a entrada. Salvar somente após **Criar lista**. A exportação de lista vazia fica indisponível. Para um item legado sem quantidade planejada, a exportação omite `quantity`.
 - Usar os componentes já adotados pelo app, com controles acessíveis por teclado, erros em texto e retorno após o commit. O backup volta para **Minhas listas**. A lista avulsa abre o rascunho criado. [ADR 002 da interface](https://github.com/ImGabreuw/compra-simples/blob/a193470917cb2d2a705c455d77e434d4311d1ce9/docs/adr/002-project-web-tech-stack.md)
 
 ## Contrato da lista avulsa
@@ -32,14 +32,28 @@ Em **Minhas listas**, oferecer **Backup dos dados** e **Importar lista**. Exibir
   "format": "compra-simples-list",
   "version": 1,
   "items": [
-    { "name": "Ovos", "quantity": 12 },
-    { "name": "Arroz", "quantity": 1, "desiredUnitPriceCents": 2590 },
-    { "name": "Tomate" }
+    {
+      "name": "Ovos",
+      "quantity": 12
+    },
+    {
+      "name": "Arroz",
+      "quantity": 1,
+      "desiredUnitPriceCents": 2590
+    },
+    {
+      "name": "Tomate"
+    },
+    {
+      "name": "Banana",
+      "weightGrams": 750,
+      "desiredTotalPriceCents": 750
+    }
   ]
 }
 ```
 
-A quantidade omitida vira `1` e tem origem `default`. Uma quantidade explícita, inclusive `1`, tem origem `entered`. O preço omitido ou `null` fica pendente. `0` representa preço informado de R$ 0,00. Nomes repetidos podem representar linhas diferentes e mantêm a ordem do arquivo. Ao exportar, omitir `quantity` para itens com origem `default` e omitir `desiredUnitPriceCents` quando estiver ausente ou nulo. A exportação leva somente os preços de referência, mesmo quando parte de uma compra concluída.
+A quantidade omitida vira `1` e tem origem `default`. Uma quantidade explícita, inclusive `1`, tem origem `entered`. O preço omitido ou `null` fica pendente. `0` representa preço informado de R$ 0,00. Nomes repetidos podem representar linhas diferentes e mantêm a ordem do arquivo. Ao exportar, omitir `quantity` para itens com origem `default` e omitir `desiredUnitPriceCents` quando estiver ausente ou nulo. A exportação leva os preços de referência, mesmo quando parte de uma compra concluída. Itens comprados por peso usam `weightGrams` (obrigatório) e `desiredTotalPriceCents` (opcional). Em um item por peso, `quantity` e `desiredUnitPriceCents` são inválidos.
 
 ### JSON Schema da lista avulsa v1
 
@@ -49,28 +63,80 @@ Publicar este contrato para copiar pela interface. O schema verifica a estrutura
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["format", "version", "items"],
+  "required": [
+    "format",
+    "version",
+    "items"
+  ],
   "additionalProperties": false,
   "properties": {
-    "format": { "const": "compra-simples-list" },
-    "version": { "type": "integer", "const": 1 },
+    "format": {
+      "const": "compra-simples-list"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
     "items": {
       "type": "array",
       "minItems": 1,
       "maxItems": 1000,
       "items": {
-        "type": "object",
-        "required": ["name"],
-        "additionalProperties": false,
-        "properties": {
-          "name": { "type": "string", "pattern": "\\S" },
-          "quantity": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
-          "desiredUnitPriceCents": {
-            "type": ["integer", "null"],
-            "minimum": 0,
-            "maximum": 9007199254740991
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "desiredUnitPriceCents": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "weightGrams"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "weightGrams": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "desiredTotalPriceCents": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
           }
-        }
+        ]
       }
     }
   }
@@ -79,7 +145,7 @@ Publicar este contrato para copiar pela interface. O schema verifica a estrutura
 
 ### Instrução para transcrever uma foto
 
-> Transcreva a lista da foto na mesma ordem. Responda somente com JSON válido, sem cercas de código, no formato `{"format":"compra-simples-list","version":1,"items":[{"name":"Ovos","quantity":12}]}`. Use `name` para o produto. Inclua `quantity` somente quando a quantidade estiver legível e for um número inteiro de unidades. Preserve medidas como “Arroz 5 kg” ou “Tomate 1,5 kg” no nome. Inclua `desiredUnitPriceCents` somente quando estiver claro que o preço em reais é **por unidade**. Por exemplo, R$ 25,90 vira `2590`. Omita quantidades ou preços incertos. Se um nome estiver ilegível, peça confirmação antes de gerar o JSON.
+> Transcreva a lista da foto na mesma ordem. Responda apenas com JSON válido, sem cercas de código, seguindo o JSON Schema abaixo. Use name para o produto. Para contagem, inclua quantity somente para um número inteiro de unidades e desiredUnitPriceCents somente para o preço por unidade. Se a compra for por peso, use weightGrams (0,750 kg vira 750) e, quando indicado, desiredTotalPriceCents para o preço total desse peso. Preserve no nome o peso que descreve uma embalagem, como "Arroz 5 kg". R$ 25,90 vira 2590. Omita quantidades e preços incertos. Se o nome estiver ilegível, peça confirmação antes de gerar o JSON.
 
 A imagem é processada na ferramenta escolhida pela pessoa. O importador recebe apenas o JSON. Um arquivo válido confirma a estrutura e os valores permitidos. A conferência com a foto confirma se a transcrição corresponde à lista original.
 
@@ -126,6 +192,7 @@ O envelope exige `format: "compra-simples-backup"`, `version: 1`, `exportedAt` e
 | Lista ou snapshot em evento | `id`, `status`, `items` | `status` é `planning`, `shopping`, `review` ou `completed`. `archived` é booleano quando presente, com ausência equivalente a `false`. Proibir `archived: true` em `completed`. `completedAt`, quando presente, é timestamp e só aparece em `completed`. Aceitar sua ausência em listas concluídas legadas. |
 | Item ou snapshot de item | `id`, `name`, `plannedQuantity`, `checked`, `purchasedQuantity`, `unitPriceCents` | `checked` é booleano. Quantidades são inteiros positivos ou `null`. Preços são inteiros em centavos ou `null`. `desiredUnitPriceCents` é opcional, com ausência equivalente a `null`. `plannedQuantitySource` aceita `default`, `entered` ou `copied` e exige quantidade conhecida. `default` exige quantidade igual a `1`. `unitPriceSource` aceita `reference` ou `entered` e exige preço conhecido. Preservar a ausência de origem em registros antigos. |
 
+- Em itens com `quantityUnit: "kg"`, as quantidades são expressas em gramas e os campos de preço em centavos representam o valor da porção. O peso planejado é obrigatório e a origem `default` é inválida. A ausência de `quantityUnit` preserva a contagem inteira e o preço por unidade dos arquivos anteriores.
 - IDs são strings não vazias, sem espaços nas extremidades ou caracteres de controle. Exigir IDs únicos entre as listas, entre os eventos e entre os itens de uma mesma lista ou snapshot. A mesma identidade de um item pode se repetir nos eventos que o descrevem. Usar índices de IDs com `Map` ou equivalente, inclusive para validar chaves dinâmicas de subtotais.
 - Uma lista em `planning` pode estar vazia. Seus itens ficam desmarcados, com quantidade comprada e preço pago nulos. Listas em `shopping` ou `review` têm pelo menos um item e podem ter preços pendentes. Um item marcado precisa ter quantidade comprada. Nesses estados e em `completed`, um item desmarcado pode conservar valores de um check anterior. Esses valores ficam fora do total pago. Aceitar `plannedQuantity: null` nos itens extras legados.
 - Uma lista em `completed` tem pelo menos um item marcado e todos os marcados têm quantidade comprada e preço preenchidos. `0` é válido. Conferir subtotais e somas da estimativa e da compra com as regras de Domain. A ordem depende das revisões e das relações entre eventos. Preservar timestamps válidos do arquivo mesmo quando os relógios dos aparelhos diferirem.
