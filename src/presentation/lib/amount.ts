@@ -22,8 +22,8 @@ export function formatPricePerKilogram(portionCents: number | null | undefined, 
 export function quantityForInput(quantity: number, unit: ItemUnit) {
   if (unit === "un") return String(quantity)
   const whole = Math.floor(quantity / gramsPerKilogram)
-  const fraction = String(quantity % gramsPerKilogram).padStart(3, "0")
-  return `${whole},${fraction}`
+  const fraction = String(quantity % gramsPerKilogram).padStart(3, "0").replace(/0+$/, "")
+  return fraction ? `${whole},${fraction}` : String(whole)
 }
 
 export function formatItemQuantity(quantity: number, unit: ItemUnit) {
@@ -31,15 +31,18 @@ export function formatItemQuantity(quantity: number, unit: ItemUnit) {
 }
 
 export function parseQuantity(value: string, unit: ItemUnit) {
+  const text = value.trim()
   if (unit === "kg") {
-    const match = /^(\d*)(?:[,.](\d{1,3}))?$/.exec(value.trim())
+    const match = /^(\d*)(?:[,.](\d{1,3}))?$/.exec(text)
     const grams = match ? Number(match[1]) * gramsPerKilogram + Number((match[2] ?? "").padEnd(3, "0")) : 0
-    if (!Number.isSafeInteger(grams) || grams <= 0) throw new ShoppingListError("Informe um peso em kg maior que zero, como 0,750.")
+    if (!Number.isSafeInteger(grams) || grams <= 0) {
+      throw new ShoppingListError("Informe um peso em kg maior que zero, com até 3 casas decimais.")
+    }
     return grams
   }
-  const quantity = Number(value)
-  if (!Number.isSafeInteger(quantity) || quantity < 1) {
-    throw new ShoppingListError("Informe uma quantidade inteira maior que zero.")
+  const quantity = Number(text)
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new ShoppingListError("Informe uma quantidade inteira de pelo menos 1.")
   }
   return quantity
 }

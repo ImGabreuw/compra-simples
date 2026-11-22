@@ -65,7 +65,9 @@ function QuantityInput({ unit, defaultQuantity, ...props }: ComponentProps<typeo
   return (
     <Input
       {...props}
-      {...(unit === "kg" ? { type: "text", inputMode: "decimal", placeholder: "0,750" } : { type: "number", min: 1, step: 1 })}
+      type="text"
+      inputMode={unit === "kg" ? "decimal" : "numeric"}
+      placeholder={unit === "kg" ? "0,1" : undefined}
       defaultValue={defaultQuantity === undefined ? "" : quantityForInput(defaultQuantity, unit)}
     />
   )
