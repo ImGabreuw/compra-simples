@@ -138,7 +138,7 @@ Cada evento exige `id`, `listId`, `occurredAt`, `currency: "BRL"`, `schemaVersio
 |---|---|
 | `list_created`, `list_duplicated` | `list` é um snapshot em `planning` com o mesmo ID de `listId`. `stage` é `planning`. |
 | `list_archived`, `list_restored` | Só os campos comuns. `stage` é `planning`, `shopping` ou `review`. |
-| `list_item_added`, `list_item_removed` | `item` é o snapshot completo. Adição aceita `planning` ou `shopping`. Remoção aceita `planning`. O item pode ter sido removido posteriormente da lista atual. |
+| `list_item_added`, `list_item_removed` | `item` é o snapshot completo. Adição e remoção aceitam `planning` ou `shopping`. A remoção registra o estado anterior da lista, inclusive quando a exclusão do último item a leva de volta a `planning`. |
 | `list_item_updated` | `before` e `after` são snapshots do mesmo item. `field` é `price` ou `quantity`. Exigir mudança no campo indicado ou na sua origem quando aplicável, aceitando as atualizações de quantidade e preço de compra decorrentes da regra de Domain. `stage` é `planning` ou `shopping`. |
 | `shopping_item_marked`, `shopping_item_unmarked` | `before` e `after` são snapshots do mesmo item. Marcar altera `checked` de `false` para `true`. Desmarcar faz o inverso. `stage` é `shopping` ou `review`. |
 | `review_item_updated` | `before` e `after` são snapshots do mesmo item marcado. Verificar mudança na quantidade comprada, no preço cobrado ou na origem do preço. `stage` é `review`. |
