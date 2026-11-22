@@ -1,4 +1,5 @@
 import { ArrowRight, Check, ClipboardList, Plus, ReceiptText, ShoppingCart, Trash2, Wallet } from "lucide-react"
+import { AlertDialog } from "radix-ui"
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
 import type { Analytics, ReviewBlocker } from "../../application/analytics.ts"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
@@ -292,6 +293,8 @@ function readDetails(data: FormData, item: ShoppingItem, priceEntered = false): 
 
 export function Review({ list, actions, analytics, run, pending, errors }: FlowProps) {
   const [drafts, setDrafts] = useState<Record<string, PurchaseDetails | null>>({})
+  const [confirming, setConfirming] = useState(false)
+  const receiptForm = useRef<HTMLFormElement>(null)
   const editedPrices = useRef(new Set<string>())
   const visibleBlockers = useRef(new Set<ReviewBlocker>())
   const items = list.items.map(item => {
@@ -301,7 +304,7 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
   })
   const checkedCount = items.filter(item => item.checked).length
   const unboughtCount = items.length - checkedCount
-  const hasInvalidItem = items.some(item => item.checked && drafts[item.id] === null)
+  const missingPrices = items.filter(item => item.checked && drafts[item.id] !== null && item.unitPriceCents === null).length
   const checking = Object.entries(pending).some(([key, count]) => key.startsWith("check-") && count > 0)
   let totals
   let totalError
@@ -312,11 +315,16 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
     totalError = error.message
   }
 
-  const missingPrices = totals?.pendingCount ?? 0
+  const pendingDetails = totals?.pendingCount ?? 0
   const waitingForItems = checkedCount === 0
-  const canComplete = !waitingForItems && !missingPrices && !totalError && !checking && !pending.flow
-  const invalidDetails = Boolean(hasInvalidItem || totalError)
-  const missingPriceShown = missingPrices > 0 && !hasInvalidItem
+  const hasInvalidItem = pendingDetails > missingPrices
+  const invalidDetails = hasInvalidItem || Boolean(totalError)
+  const completionBlocked = waitingForItems || missingPrices > 0 || invalidDetails
+  const completing = Boolean(pending.flow)
+  const canComplete = !completionBlocked && !checking && !completing
+  const missingPriceShown = missingPrices > 0
+  const missingPriceMessage = missingPrices === 1 ? "1 item comprado está sem preço." : `${missingPrices} itens comprados estão sem preço.`
+  const unboughtMessage = unboughtCount === 1 ? "1 item não comprado" : `${unboughtCount} itens não comprados`
 
   useEffect(() => {
     const next = new Set<ReviewBlocker>()
@@ -366,20 +374,23 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
     }
   }
 
-  function complete(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!canComplete) return
-    const data = new FormData(event.currentTarget)
-    void run("flow", () => {
+  async function complete() {
+    if (!canComplete || !receiptForm.current) return
+    const data = new FormData(receiptForm.current)
+    const saved = await run("flow", () => {
       const receipt = Object.fromEntries(
         list.items.filter(item => item.checked).map(item => [item.id, readDetails(data, item, editedPrices.current.has(item.id))]),
       )
       return actions.complete(list.id, receipt)
     })
+    if (saved) setConfirming(false)
   }
 
   return (
-    <form className="flow-grid" onSubmit={complete}>
+    <form ref={receiptForm} className="flow-grid" noValidate onSubmit={event => {
+      event.preventDefault()
+      if (!checking && !completing) setConfirming(true)
+    }}>
       <section className="surface" aria-labelledby="review-items">
         <div className="flex items-center gap-2 border-b border-dashed border-border px-4 py-3.5 sm:px-5">
           <ReceiptText aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -466,26 +477,60 @@ export function Review({ list, actions, analytics, run, pending, errors }: FlowP
         <div className="checkout-action lg:p-5">
           <SummaryValue
             icon={Wallet}
-            label={missingPrices ? "Total parcial" : "Total da compra"}
+            label={pendingDetails ? "Total parcial" : "Total da compra"}
             value={checkedCount > 0 && totals ? formatCurrency(totals.totalCents) : "—"}
           />
           {unboughtCount > 0 && checkedCount > 0 && (
             <p className="col-span-2 hidden text-sm text-muted-foreground lg:mt-3 lg:block">
-              {unboughtCount === 1 ? "1 item não comprado" : `${unboughtCount} itens não comprados`}
+              {unboughtMessage}
             </p>
           )}
-          <Button type="submit" disabled={!canComplete} aria-describedby="review-completion-status"
-            className="min-h-12 lg:mt-5 lg:w-full">
-            Concluir compra
-            <Check aria-hidden="true" />
-          </Button>
+          <AlertDialog.Root open={confirming} onOpenChange={open => { if (!completing) setConfirming(open) }}>
+            <AlertDialog.Trigger asChild>
+              <Button type="submit" disabled={checking || completing} aria-describedby="review-completion-status"
+                className="min-h-12 lg:mt-5 lg:w-full">
+                Concluir compra
+                <Check aria-hidden="true" />
+              </Button>
+            </AlertDialog.Trigger>
+            <AlertDialog.Portal>
+              <AlertDialog.Overlay className="fixed inset-0 z-50 bg-foreground/45" />
+              <AlertDialog.Content className="fixed inset-0 z-50 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-[26rem] overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-xl sm:p-6">
+                <AlertDialog.Title className="text-lg font-semibold tracking-tight">
+                  {completionBlocked ? "Confira a compra" : "Concluir compra?"}
+                </AlertDialog.Title>
+                <AlertDialog.Description asChild>
+                  <div className="mt-2 grid gap-2 text-sm leading-6 text-muted-foreground">
+                    {waitingForItems && <p>Marque pelo menos um item para concluir.</p>}
+                    {missingPriceShown && <p>{missingPriceMessage} Informe o valor para concluir.</p>}
+                    {hasInvalidItem && <p>Confira os preços e as quantidades dos itens marcados.</p>}
+                    {totalError && <p>{totalError}</p>}
+                    {unboughtCount > 0 && (
+                      <p>{unboughtMessage} {unboughtCount === 1 ? "ficará" : "ficarão"} fora do cupom.</p>
+                    )}
+                    {!completionBlocked && totals && <p>Total da compra <strong className="text-foreground">{formatCurrency(totals.totalCents)}</strong></p>}
+                  </div>
+                </AlertDialog.Description>
+                <InlineError message={errors.flow} />
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
+                  <AlertDialog.Cancel asChild>
+                    <Button variant={completionBlocked ? "default" : "outline"} disabled={completing}>Voltar à revisão</Button>
+                  </AlertDialog.Cancel>
+                  {!completionBlocked && (
+                    <Button disabled={!canComplete} onClick={() => void complete()}>
+                      {completing ? "Salvando…" : "Confirmar compra"}
+                    </Button>
+                  )}
+                </div>
+              </AlertDialog.Content>
+            </AlertDialog.Portal>
+          </AlertDialog.Root>
           <div id="review-completion-status" className="col-span-2 text-xs leading-5 text-muted-foreground empty:hidden lg:mt-3 lg:text-sm" aria-live="polite">
             {waitingForItems && <p>Marque pelo menos um item para concluir.</p>}
-            {missingPrices > 0 && !hasInvalidItem && <p>{missingPrices === 1 ? "1 item sem preço" : `${missingPrices} itens sem preço`}</p>}
+            {missingPriceShown && <p>{missingPrices === 1 ? "1 item sem preço" : `${missingPrices} itens sem preço`}</p>}
             {hasInvalidItem && <p>Confira os preços e as quantidades dos itens marcados.</p>}
             {totalError && <p>{totalError}</p>}
           </div>
-          <div className="col-span-2 empty:hidden"><InlineError message={errors.flow} /></div>
         </div>
       </aside>
     </form>

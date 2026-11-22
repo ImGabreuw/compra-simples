@@ -1,7 +1,8 @@
-import { Archive, ArrowUpRight, CalendarDays, FolderOpen } from "lucide-react"
+import { Archive, ArrowUpRight, CalendarDays, Download, EllipsisVertical, FolderOpen } from "lucide-react"
+import { DropdownMenu } from "radix-ui"
 import { useState } from "react"
 import type { SavedShoppingList } from "../../application/shopping-list-repository.ts"
-import { getEstimatedTotals, getPurchaseTotals } from "../../domain/shopping-list.ts"
+import { getEstimatedTotals, getPurchaseTotals, type ShoppingList } from "../../domain/shopping-list.ts"
 import { formatCurrency } from "../lib/amount.ts"
 import { cn } from "../lib/utils.ts"
 import { Button } from "./ui/button.tsx"
@@ -9,6 +10,7 @@ import { EmptyState } from "./workspace.tsx"
 
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" })
 const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" })
+const menuItem = "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-3 text-sm font-medium outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:cursor-default data-disabled:opacity-50"
 
 type ListFilter = "all" | "drafts" | "completed" | "archived"
 
@@ -19,11 +21,12 @@ const emptyTitle: Record<ListFilter, string> = {
   archived: "Nenhuma lista arquivada",
 }
 
-function SavedListCard({ entry, busy, onOpen, onArchive }: {
+function SavedListCard({ entry, busy, onOpen, onArchive, onDownload }: {
   entry: SavedShoppingList
   busy: boolean
   onOpen: () => void
   onArchive?: () => void
+  onDownload: () => void
 }) {
   const { list, createdAt } = entry
   const date = new Date(list.completedAt ?? createdAt)
@@ -46,19 +49,36 @@ function SavedListCard({ entry, busy, onOpen, onArchive }: {
           {formatCurrency(totalCents)}
         </p>
       </div>
-      <div className="flex items-center justify-end gap-1 sm:w-[6.5rem]">
-        {onArchive && (
-          <Button variant="ghost" size="icon" className="text-muted-foreground" disabled={busy}
-            title="Arquivar" aria-label={`Arquivar lista de ${dateTime}`} onClick={onArchive}>
-            <Archive aria-hidden="true" />
-          </Button>
-        )}
+      <div className="flex items-center gap-1">
         <Button variant="secondary" size="icon"
           className="size-13 rounded-xl border border-primary/20 bg-accent text-primary hover:bg-primary hover:text-primary-foreground sm:size-14"
           disabled={busy}
           title="Abrir lista" aria-label={`Abrir lista de ${dateTime}`} onClick={onOpen}>
           <ArrowUpRight aria-hidden="true" className="size-5" strokeWidth={2} />
         </Button>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <Button variant="ghost" size="icon" className="text-muted-foreground" disabled={busy}
+              aria-label={`Opções da lista de ${dateTime}`} title="Opções da lista">
+              <EllipsisVertical aria-hidden="true" className="size-5" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="end" sideOffset={6} collisionPadding={12}
+              className="z-40 min-w-40 rounded-lg border border-border bg-card p-1 text-foreground shadow-lg">
+              <DropdownMenu.Item className={menuItem} disabled={!list.items.length} onSelect={onDownload}>
+                <Download aria-hidden="true" className="size-4" />
+                Baixar lista
+              </DropdownMenu.Item>
+              {onArchive && (
+                <DropdownMenu.Item className={menuItem} onSelect={onArchive}>
+                  <Archive aria-hidden="true" className="size-4" />
+                  Arquivar
+                </DropdownMenu.Item>
+              )}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </div>
     </li>
   )
@@ -69,10 +89,11 @@ type SavedListsProps = {
   busy: boolean
   onOpen: (id: string) => void
   onArchive: (id: string) => void
+  onDownload: (list: ShoppingList) => void
   onView: (entry: SavedShoppingList) => void
 }
 
-export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedListsProps) {
+export function SavedLists({ entries, busy, onOpen, onArchive, onDownload, onView }: SavedListsProps) {
   const [filter, setFilter] = useState<ListFilter>("all")
   const completed = entries.filter(({ list }) => !list.archived && list.status === "completed")
     .sort((left, right) => (right.list.completedAt ?? right.createdAt) - (left.list.completedAt ?? left.createdAt))
@@ -116,6 +137,7 @@ export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedLi
                 busy={busy}
                 onOpen={group.id === "drafts" ? () => onOpen(entry.list.id) : () => onView(entry)}
                 onArchive={group.id === "drafts" ? () => onArchive(entry.list.id) : undefined}
+                onDownload={() => onDownload(entry.list)}
               />
             ))}
           </ul>
