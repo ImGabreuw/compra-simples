@@ -13,8 +13,8 @@ function SidebarContent({ title, children }: ComponentProps<"div"> & { title: st
   return (
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/45" />
-      <Dialog.Content data-slot="sidebar" data-side="left" aria-describedby={undefined}
-        className="settings-sidebar fixed inset-y-0 left-0 z-50 flex w-72 max-w-[calc(100%-2rem)] flex-col border-r border-border bg-card text-foreground shadow-xl outline-none">
+      <Dialog.Content data-slot="sidebar" data-side="right" aria-describedby={undefined}
+        className="settings-sidebar fixed inset-y-0 right-0 z-50 flex w-72 max-w-[calc(100%-2rem)] flex-col border-l border-border bg-card text-foreground shadow-xl outline-none">
         <div data-slot="sidebar-header" className="flex min-h-16 items-center justify-between gap-2 border-b border-border px-4">
           <Dialog.Title className="font-semibold tracking-tight">{title}</Dialog.Title>
           <SidebarClose asChild>

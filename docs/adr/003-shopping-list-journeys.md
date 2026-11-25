@@ -42,7 +42,7 @@ Para arquivar, abra o rascunho e escolha **Arquivar lista** na barra lateral da 
 
 ### Interface e armazenamento
 
-A interface é mobile-first. **Comprar** usa uma linha inteira como área de toque, com a marcação indicada pelo próprio checkbox. **Revisar** e **Minhas listas** usam toda a largura disponível com margens para leitura. O nome e o ícone do app no cabeçalho abrem **Minhas listas**. Nos três grupos, tocar na data, no total ou em **Abrir** abre a lista. A engrenagem abre uma barra lateral à esquerda. Em **Minhas listas**, ela oferece o backup. Com uma lista aberta, oferece o download e, para rascunhos, o arquivamento. Em uma lista somente leitura, a referência de preço aparece quando existe valor informado.
+A interface é mobile-first. **Comprar** usa uma linha inteira como área de toque, com a marcação indicada pelo próprio checkbox. **Revisar** e **Minhas listas** usam toda a largura disponível com margens para leitura. O nome e o ícone do app no cabeçalho abrem **Minhas listas**. Nos três grupos, tocar na data, no total ou em **Abrir** abre a lista. A engrenagem abre uma barra lateral à direita. Em **Minhas listas**, ela oferece o backup. Com uma lista aberta, oferece o download e, para rascunhos, o arquivamento. Em uma lista somente leitura, a referência de preço aparece quando existe valor informado.
 
 Os registros ficam no IndexedDB do navegador ou da instalação da PWA. Após um primeiro carregamento online e a preparação do cache pelo service worker, a lista pode ser reaberta e usada no mesmo ambiente com a conexão desligada. Os dados pertencem àquele navegador e àquela origem. Limpar os dados do site remove o histórico local.
 

@@ -58,11 +58,11 @@ html {
 }
 
 @keyframes sidebar-enter {
-  from { transform: translateX(-100%); }
+  from { transform: translateX(100%); }
 }
 
 @keyframes sidebar-exit {
-  to { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
 }
 
 @layer components {
