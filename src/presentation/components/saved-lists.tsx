@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, CalendarDays, Download, EllipsisVertical, FolderOpen } from "lucide-react"
+import { Archive, CalendarDays, ChevronRight, Download, EllipsisVertical, FolderOpen } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { useState } from "react"
 import type { SavedShoppingList } from "../../application/shopping-list-repository.ts"
@@ -38,24 +38,23 @@ function SavedListCard({ entry, busy, onOpen, onArchive, onDownload }: {
     : pendingCount ? "Total parcial" : "Total"
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 sm:gap-4 sm:px-5 sm:py-2">
-      <div className="min-w-0 sm:grid sm:grid-cols-[minmax(11rem,1fr)_minmax(8rem,0.65fr)] sm:items-center sm:gap-4">
-        <time dateTime={date.toISOString()} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-          <CalendarDays aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
-          {dateFormat.format(date)}
-        </time>
-        <p className="font-semibold tracking-tight break-words tabular-nums">
-          <span className="sr-only">{totalLabel} </span>
-          {formatCurrency(totalCents)}
-        </p>
-      </div>
-      <div className="flex items-center gap-1">
-        <Button variant="secondary" size="icon"
-          className="size-13 rounded-xl border border-primary/20 bg-accent text-primary hover:bg-primary hover:text-primary-foreground sm:size-14"
-          disabled={busy}
-          title="Abrir lista" aria-label={`Abrir lista de ${dateTime}`} onClick={onOpen}>
-          <ArrowUpRight aria-hidden="true" className="size-5" strokeWidth={2} />
-        </Button>
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 p-1.5 sm:p-2">
+      <Button variant="ghost"
+        className="group min-h-14 min-w-0 justify-between gap-2 rounded-xl px-2.5 text-left whitespace-normal sm:px-3"
+        disabled={busy} aria-label={`Abrir lista de ${dateTime}, ${totalLabel.toLowerCase()} ${formatCurrency(totalCents)}`} onClick={onOpen}>
+        <span className="min-w-0 sm:grid sm:flex-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.65fr)] sm:items-center sm:gap-4">
+          <time dateTime={date.toISOString()} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+            <CalendarDays aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+            {dateFormat.format(date)}
+          </time>
+          <span className="block font-semibold tracking-tight break-words tabular-nums">{formatCurrency(totalCents)}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-2 font-semibold text-accent-foreground group-hover:bg-primary group-hover:text-primary-foreground">
+          Abrir
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </span>
+      </Button>
+      <div className="border-l border-border pl-1">
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <Button variant="ghost" size="icon" className="text-muted-foreground" disabled={busy}

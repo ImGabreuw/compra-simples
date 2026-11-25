@@ -34,15 +34,15 @@ Ao abrir o app, a pessoa encontra o rascunho criado mais recentemente, na etapa 
 
 | Grupo | O que o card mostra | Ao abrir |
 |---|---|---|
-| **Rascunhos** | Data de criação, total estimado e seta para abrir. O menu de opções permite baixar a lista ou arquivar o rascunho. | Retoma a etapa salva com os itens, marcações e ajustes do rascunho. |
-| **Concluídas** | Data de conclusão, total registrado, seta para abrir e menu para baixar a lista. Registros antigos sem data de conclusão usam a data de criação. | Abre o cupom em modo somente leitura. **Comprar novamente**, abaixo do cupom, cria um rascunho com todos os produtos da lista, suas quantidades planejadas e seus preços de referência, com novas marcações a preencher. |
-| **Arquivadas** | Data de criação, total registrado se houver itens marcados, ou estimativa nos demais casos. A seta abre a lista e o menu permite baixá-la. | Usa a mesma revisão somente leitura, com **Restaurar** para reativar a lista na etapa em que foi arquivada. |
+| **Rascunhos** | Data de criação, total estimado e a ação **Abrir**. O menu de opções permite baixar a lista ou arquivar o rascunho. | Retoma a etapa salva com os itens, marcações e ajustes do rascunho. |
+| **Concluídas** | Data de conclusão, total registrado, **Abrir** e menu para baixar a lista. Registros antigos sem data de conclusão usam a data de criação. | Abre o cupom em modo somente leitura. **Comprar novamente**, abaixo do cupom, cria um rascunho com todos os produtos da lista, suas quantidades planejadas e seus preços de referência, com novas marcações a preencher. |
+| **Arquivadas** | Data de criação, total registrado se houver itens marcados, ou estimativa nos demais casos. O card permite abrir a lista e o menu permite baixá-la. | Usa a mesma revisão somente leitura, com **Restaurar** para reativar a lista na etapa em que foi arquivada. |
 
 Arquivar é reversível e preserva o estágio da compra. O estado de arquivamento é separado do estado da jornada. Abrir uma revisão somente leitura pelo histórico mantém a lista de trabalho disponível. Duplicar cria um novo registro e preserva a compra original.
 
 ### Interface e armazenamento
 
-A interface é mobile-first. **Comprar** usa uma linha inteira como área de toque, com a marcação indicada pelo próprio checkbox. **Revisar** e **Minhas listas** usam toda a largura disponível com margens para leitura. O botão **Minhas listas** aparece no cabeçalho das demais telas. Os três grupos reutilizam o mesmo card com data, total, seta para abrir e menu de opções. Em uma lista somente leitura, a referência de preço aparece quando existe valor informado.
+A interface é mobile-first. **Comprar** usa uma linha inteira como área de toque, com a marcação indicada pelo próprio checkbox. **Revisar** e **Minhas listas** usam toda a largura disponível com margens para leitura. O nome e o ícone do app no cabeçalho abrem **Minhas listas**. Nos três grupos, tocar na data, no total ou em **Abrir** abre a lista. O menu de opções tem uma área de toque própria. Em uma lista somente leitura, a referência de preço aparece quando existe valor informado.
 
 Os registros ficam no IndexedDB do navegador ou da instalação da PWA. Após um primeiro carregamento online e a preparação do cache pelo service worker, a lista pode ser reaberta e usada no mesmo ambiente com a conexão desligada. Os dados pertencem àquele navegador e àquela origem. Limpar os dados do site remove o histórico local.
 

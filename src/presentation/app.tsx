@@ -116,7 +116,6 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
   const stage = list && !list.archived && list.status !== "completed" ? screen[viewingList ? "planning" : list.status] : null
   const readOnlyList = viewedList?.list ?? (!showHistory && list && (list.archived || list.status === "completed") ? list : null)
   const visibleScreen = panel ? undefined : readOnlyList ? "receipt" : showHistory ? "history" : stage?.analyticsScreen
-  const showHistoryButton = visibleScreen !== "history"
   const visibleListId = visibleScreen === "history" ? undefined : readOnlyList?.id ?? list?.id
 
   useEffect(() => {
@@ -266,7 +265,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
             <span className="grid size-9 shrink-0 place-items-center rounded-[0.65rem] bg-primary text-primary-foreground shadow-sm">
               <ShoppingBasket aria-hidden="true" className="size-[19px]" strokeWidth={1.85} />
             </span>
-            <span className={`text-[0.9375rem] leading-tight font-bold tracking-[-0.035em] sm:text-base ${showHistoryButton ? "hidden min-[360px]:inline" : ""}`}>
+            <span className="text-[0.9375rem] leading-tight font-bold tracking-[-0.035em] sm:text-base">
               Compra Simples
             </span>
           </button>
@@ -275,12 +274,6 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
               <span role="status" className="hidden text-xs font-medium text-muted-foreground sm:inline">
                 {transferPending ? "Processando…" : "Salvando…"}
               </span>
-            )}
-            {showHistoryButton && (
-              <Button variant="outline" className="has-[>svg]:px-2.5 sm:has-[>svg]:px-3" disabled={busy} onClick={openHistory}>
-                <FolderOpen aria-hidden="true" />
-                Minhas listas
-              </Button>
             )}
             <Button
               size="icon" variant={panel === "settings" ? "secondary" : "ghost"}
