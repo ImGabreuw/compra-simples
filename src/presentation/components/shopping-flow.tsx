@@ -2,7 +2,7 @@ import { ArrowRight, Check, ClipboardList, Plus, ReceiptText, ShoppingCart, Tras
 import { AlertDialog } from "radix-ui"
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
 import type { Analytics, ProductNameSource, ReviewBlocker } from "../../application/analytics.ts"
-import { initialProductSuggestions, type ProductSuggestionIndex } from "../../application/product-suggestions.ts"
+import type { ProductSuggestionIndex } from "../../application/product-suggestions.ts"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
 import {
   getEstimatedItemSubtotal,
@@ -35,6 +35,7 @@ export type FlowProps = {
 import { EmptyState } from "./workspace.tsx"
 
 const fieldGroup = "grid min-w-0 gap-1.5"
+const emptySuggestions: ProductSuggestionIndex = []
 const neutralCheck = "data-[state=checked]:border-foreground data-[state=checked]:bg-foreground data-[state=checked]:text-card"
 
 export function InlineError({ message }: { message?: string }) {
@@ -136,7 +137,7 @@ function AddProductForm({ list, actions, analytics, run, pending, errors, datase
         <div className={cn(fieldGroup, "composer-product")}>
           <Label htmlFor="product-name">Produto</Label>
           <ProductNameInput value={productName.value}
-            index={suggestions?.revision === datasetRevision ? suggestions.index : initialProductSuggestions}
+            index={suggestions?.revision === datasetRevision ? suggestions.index : emptySuggestions}
             onChange={(value, source) => setProductName({ value, source })}
             onSuggestionsShown={onSuggestionsShown} />
         </div>

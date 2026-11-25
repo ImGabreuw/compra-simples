@@ -1,4 +1,3 @@
-import { groceryNames } from "../domain/grocery-names.ts"
 import { productNameKey, productSearchKey } from "../domain/product-name.ts"
 import type { SavedShoppingList } from "./shopping-list-repository.ts"
 
@@ -15,7 +14,7 @@ function searchTerms(search: string): string[] {
   return search.match(/\p{N}+(?:[,.]\p{N}+)*|\p{L}+/gu) ?? []
 }
 
-export function buildProductSuggestionIndex(records: readonly SavedShoppingList[], fallback: readonly string[] = []): ProductSuggestionIndex {
+export function buildProductSuggestionIndex(records: readonly SavedShoppingList[]): ProductSuggestionIndex {
   const names = new Map<string, PurchasedName>()
 
   for (const { list, createdAt } of records) {
@@ -39,11 +38,6 @@ export function buildProductSuggestionIndex(records: readonly SavedShoppingList[
     }
   }
 
-  for (const name of fallback) {
-    const key = productNameKey(name)
-    if (!names.has(key)) names.set(key, { key, name, purchaseCount: 0, lastPurchasedAt: 0 })
-  }
-
   return Array.from(names.values())
     .sort((a, b) => {
       const order = b.purchaseCount - a.purchaseCount || b.lastPurchasedAt - a.lastPurchasedAt || portuguese.compare(a.name, b.name)
@@ -55,8 +49,6 @@ export function buildProductSuggestionIndex(records: readonly SavedShoppingList[
       return { ...entry, searchKey, terms: searchTerms(searchKey) }
     })
 }
-
-export const initialProductSuggestions = buildProductSuggestionIndex([], groceryNames)
 
 function matchesTerm(query: string, term: string): boolean {
   return numeric.test(query) ? term === query : term.startsWith(query)
