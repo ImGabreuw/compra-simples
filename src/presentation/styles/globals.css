@@ -52,6 +52,19 @@ html {
   scroll-padding-block: 8rem 7.5rem;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .settings-sidebar[data-state="open"] { animation: sidebar-enter 180ms ease-out; }
+  .settings-sidebar[data-state="closed"] { animation: sidebar-exit 150ms ease-in; }
+}
+
+@keyframes sidebar-enter {
+  from { transform: translateX(100%); }
+}
+
+@keyframes sidebar-exit {
+  to { transform: translateX(100%); }
+}
+
 @layer components {
   .workspace-width {
     width: min(100%, 1320px);

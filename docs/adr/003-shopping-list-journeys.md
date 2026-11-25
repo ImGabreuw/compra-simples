@@ -26,7 +26,7 @@ Uma lista com pelo menos um produto pode avançar para **Comprar**. Durante a co
 - O app mantém quantidade planejada e quantidade comprada em campos próprios. Também guarda o preço de referência e o preço registrado para a compra. Ao marcar um produto, usa os valores planejados como preenchimento inicial quando já existem. Em **Lista**, uma alteração durante a compra atualiza os valores de compra que ainda acompanham o planejado. Correções de checkout que já diferem da referência são preservadas.
 - Preços são apresentados em reais e armazenados em centavos inteiros. Um preço vazio fica pendente e zero é um valor informado. Itens avulsos usam contagem inteira e preço por unidade. Itens por peso usam kg na interface e gramas inteiros no armazenamento. O app divide o valor da porção pelo peso em kg e arredonda apenas a exibição do preço por quilo.
 - A estimativa soma os valores planejados e a revisão soma os valores pagos dos itens marcados. Para contagem, cada valor é a quantidade multiplicada pelo preço unitário. Para peso, entra o valor da porção. Quando faltam preços, a tela identifica o total como parcial. Itens desmarcados ficam fora do total pago.
-- **Concluir compra** exige pelo menos um item marcado e quantidade e preço válidos em todos os marcados. A interface explica o que falta. Application aplica as regras do Domain ao conferir os valores e salvar a conclusão. Uma única ação confirma os valores, inclusive os preenchidos a partir da lista.
+- **Concluir compra** abre uma confirmação. Ela avisa se itens desmarcados ficarão fora do cupom e orienta a corrigir os dados quando a conclusão estiver bloqueada. Para confirmar, é preciso ter ao menos um item marcado, com preço e quantidade válidos em todos os marcados. Application aplica as regras do Domain ao salvar a conclusão.
 
 ### Minhas listas
 
@@ -34,15 +34,15 @@ Ao abrir o app, a pessoa encontra o rascunho criado mais recentemente, na etapa 
 
 | Grupo | O que o card mostra | Ao abrir |
 |---|---|---|
-| **Rascunhos** | Data de criação, total estimado e seta para abrir. O ícone de arquivo permite guardar o rascunho. | Retoma a etapa salva com os itens, marcações e ajustes do rascunho. |
-| **Concluídas** | Data de conclusão e total registrado, com seta para abrir. Registros antigos sem data de conclusão usam a data de criação. | Abre a revisão somente leitura. **Comprar novamente** cria um rascunho com todos os produtos da lista, suas quantidades planejadas e seus preços de referência, com novas marcações a preencher. |
-| **Arquivadas** | Data de criação, total registrado se houver itens marcados, ou estimativa nos demais casos. A seta abre a lista. | Usa a mesma revisão somente leitura, com **Restaurar** para reativar a lista na etapa em que foi arquivada. |
+| **Rascunhos** | Data de criação, total estimado e a ação **Abrir**. | Retoma a etapa salva com os itens, marcações e ajustes do rascunho. |
+| **Concluídas** | Data de conclusão, total registrado e **Abrir**. Registros antigos sem data de conclusão usam a data de criação. | Abre o cupom em modo somente leitura. **Comprar novamente**, abaixo do cupom, cria um rascunho com todos os produtos da lista, suas quantidades planejadas e seus preços de referência, com novas marcações a preencher. |
+| **Arquivadas** | Data de criação, total registrado se houver itens marcados ou estimativa nos demais casos, e **Abrir**. | Usa a mesma revisão somente leitura, com **Restaurar** para reativar a lista na etapa em que foi arquivada. |
 
-Arquivar é reversível e preserva o estágio da compra. O estado de arquivamento é separado do estado da jornada. Abrir uma revisão somente leitura pelo histórico mantém a lista de trabalho disponível. Duplicar cria um novo registro e preserva a compra original.
+Para arquivar, abra o rascunho e escolha **Arquivar lista** na barra lateral da engrenagem. A ação retorna a **Minhas listas** e preserva a etapa da compra. O estado de arquivamento é separado do estado da jornada. Abrir uma revisão somente leitura pelo histórico mantém a lista de trabalho disponível. Duplicar cria um novo registro e preserva a compra original.
 
 ### Interface e armazenamento
 
-A interface é mobile-first. **Comprar** usa uma linha inteira como área de toque, com a marcação indicada pelo próprio checkbox. **Revisar** e **Minhas listas** usam toda a largura disponível com margens para leitura. O botão **Minhas listas** abre o histórico. Os três grupos reutilizam o mesmo card com data, total e ícones de ação nomeados para leitores de tela. Em uma lista somente leitura, a referência de preço aparece quando existe valor informado.
+A interface é mobile-first. **Comprar** usa uma linha inteira como área de toque, com a marcação indicada pelo próprio checkbox. **Revisar** e **Minhas listas** usam toda a largura disponível com margens para leitura. O nome e o ícone do app no cabeçalho abrem **Minhas listas**. Nos três grupos, tocar na data, no total ou em **Abrir** abre a lista. A engrenagem abre uma barra lateral à direita. Em **Minhas listas**, ela oferece o backup. Com uma lista aberta, oferece o download e, para rascunhos, o arquivamento. Em uma lista somente leitura, a referência de preço aparece quando existe valor informado.
 
 Os registros ficam no IndexedDB do navegador ou da instalação da PWA. Após um primeiro carregamento online e a preparação do cache pelo service worker, a lista pode ser reaberta e usada no mesmo ambiente com a conexão desligada. Os dados pertencem àquele navegador e àquela origem. Limpar os dados do site remove o histórico local.
 

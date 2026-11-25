@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, CalendarDays, FolderOpen } from "lucide-react"
+import { CalendarDays, ChevronRight, FolderOpen } from "lucide-react"
 import { useState } from "react"
 import type { SavedShoppingList } from "../../application/shopping-list-repository.ts"
 import { getEstimatedTotals, getPurchaseTotals } from "../../domain/shopping-list.ts"
@@ -19,11 +19,10 @@ const emptyTitle: Record<ListFilter, string> = {
   archived: "Nenhuma lista arquivada",
 }
 
-function SavedListCard({ entry, busy, onOpen, onArchive }: {
+function SavedListCard({ entry, busy, onOpen }: {
   entry: SavedShoppingList
   busy: boolean
   onOpen: () => void
-  onArchive?: () => void
 }) {
   const { list, createdAt } = entry
   const date = new Date(list.completedAt ?? createdAt)
@@ -35,31 +34,22 @@ function SavedListCard({ entry, busy, onOpen, onArchive }: {
     : pendingCount ? "Total parcial" : "Total"
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 sm:gap-4 sm:px-5 sm:py-2">
-      <div className="min-w-0 sm:grid sm:grid-cols-[minmax(11rem,1fr)_minmax(8rem,0.65fr)] sm:items-center sm:gap-4">
-        <time dateTime={date.toISOString()} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-          <CalendarDays aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
-          {dateFormat.format(date)}
-        </time>
-        <p className="font-semibold tracking-tight break-words tabular-nums">
-          <span className="sr-only">{totalLabel} </span>
-          {formatCurrency(totalCents)}
-        </p>
-      </div>
-      <div className="flex items-center justify-end gap-1 sm:w-[6.5rem]">
-        {onArchive && (
-          <Button variant="ghost" size="icon" className="text-muted-foreground" disabled={busy}
-            title="Arquivar" aria-label={`Arquivar lista de ${dateTime}`} onClick={onArchive}>
-            <Archive aria-hidden="true" />
-          </Button>
-        )}
-        <Button variant="secondary" size="icon"
-          className="size-13 rounded-xl border border-primary/20 bg-accent text-primary hover:bg-primary hover:text-primary-foreground sm:size-14"
-          disabled={busy}
-          title="Abrir lista" aria-label={`Abrir lista de ${dateTime}`} onClick={onOpen}>
-          <ArrowUpRight aria-hidden="true" className="size-5" strokeWidth={2} />
-        </Button>
-      </div>
+    <li className="p-1.5 sm:p-2">
+      <Button variant="ghost"
+        className="group min-h-14 w-full min-w-0 justify-between gap-2 rounded-xl px-2.5 text-left whitespace-normal sm:px-3"
+        disabled={busy} aria-label={`Abrir lista de ${dateTime}, ${totalLabel.toLowerCase()} ${formatCurrency(totalCents)}`} onClick={onOpen}>
+        <span className="min-w-0 sm:grid sm:flex-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.65fr)] sm:items-center sm:gap-4">
+          <time dateTime={date.toISOString()} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+            <CalendarDays aria-hidden="true" className="hidden size-4 shrink-0 sm:block" />
+            {dateFormat.format(date)}
+          </time>
+          <span className="block font-semibold tracking-tight break-words tabular-nums">{formatCurrency(totalCents)}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-2 font-semibold text-accent-foreground group-hover:bg-primary group-hover:text-primary-foreground">
+          Abrir
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </span>
+      </Button>
     </li>
   )
 }
@@ -68,11 +58,10 @@ type SavedListsProps = {
   entries: SavedShoppingList[]
   busy: boolean
   onOpen: (id: string) => void
-  onArchive: (id: string) => void
   onView: (entry: SavedShoppingList) => void
 }
 
-export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedListsProps) {
+export function SavedLists({ entries, busy, onOpen, onView }: SavedListsProps) {
   const [filter, setFilter] = useState<ListFilter>("all")
   const completed = entries.filter(({ list }) => !list.archived && list.status === "completed")
     .sort((left, right) => (right.list.completedAt ?? right.createdAt) - (left.list.completedAt ?? left.createdAt))
@@ -115,7 +104,6 @@ export function SavedLists({ entries, busy, onOpen, onArchive, onView }: SavedLi
                 entry={entry}
                 busy={busy}
                 onOpen={group.id === "drafts" ? () => onOpen(entry.list.id) : () => onView(entry)}
-                onArchive={group.id === "drafts" ? () => onArchive(entry.list.id) : undefined}
               />
             ))}
           </ul>
