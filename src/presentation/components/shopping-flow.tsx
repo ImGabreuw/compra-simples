@@ -1,7 +1,8 @@
 import { ArrowRight, Check, ClipboardList, Plus, ReceiptText, ShoppingCart, Trash2, Wallet } from "lucide-react"
 import { AlertDialog } from "radix-ui"
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
-import type { Analytics, ReviewBlocker } from "../../application/analytics.ts"
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
+import type { Analytics, ProductNameSource, ReviewBlocker } from "../../application/analytics.ts"
+import type { ProductSuggestionIndex } from "../../application/product-suggestions.ts"
 import type { ShoppingListActions } from "../../application/shopping-list-actions.ts"
 import {
   getEstimatedItemSubtotal,
@@ -16,6 +17,7 @@ import {
 } from "../../domain/shopping-list.ts"
 import { formatCurrency, formatItemQuantity, formatPricePerKilogram, parsePrice, parseQuantity, priceForInput, quantityForInput } from "../lib/amount.ts"
 import { cn } from "../lib/utils.ts"
+import { ProductNameInput } from "./product-name-input.tsx"
 import { Button } from "./ui/button.tsx"
 import { Checkbox } from "./ui/checkbox.tsx"
 import { Input } from "./ui/input.tsx"
@@ -33,6 +35,7 @@ export type FlowProps = {
 import { EmptyState } from "./workspace.tsx"
 
 const fieldGroup = "grid min-w-0 gap-1.5"
+const emptySuggestions: ProductSuggestionIndex = []
 const neutralCheck = "data-[state=checked]:border-foreground data-[state=checked]:bg-foreground data-[state=checked]:text-card"
 
 export function InlineError({ message }: { message?: string }) {
@@ -74,16 +77,42 @@ function QuantityInput({ unit, defaultQuantity, ...props }: ComponentProps<typeo
   )
 }
 
-export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
+function AddProductForm({ list, actions, analytics, run, pending, errors, datasetRevision }: FlowProps & { datasetRevision: number }) {
   const [unit, setUnit] = useState<ItemUnit>("un")
+  const [productName, setProductName] = useState<{ value: string; source: ProductNameSource }>({ value: "", source: "typed" })
+  const [suggestions, setSuggestions] = useState<{ index: ProductSuggestionIndex; revision: number }>()
+  const suggestionsAvailable = useRef(false)
   const newQuantityEdited = useRef(false)
-  const editedQuantities = useRef(new Set<string>())
+  const onSuggestionsShown = useCallback(() => { suggestionsAvailable.current = true }, [])
+
+  useEffect(() => {
+    let request = 0
+    function load() {
+      const current = ++request
+      void actions.loadProductSuggestions().then(
+        index => { if (current === request) setSuggestions({ index, revision: datasetRevision }) },
+        () => { if (current === request) setSuggestions(undefined) },
+      )
+    }
+    function refreshVisible() {
+      if (document.visibilityState === "visible") load()
+    }
+    load()
+    window.addEventListener("focus", refreshVisible)
+    document.addEventListener("visibilitychange", refreshVisible)
+    return () => {
+      request++
+      window.removeEventListener("focus", refreshVisible)
+      document.removeEventListener("visibilitychange", refreshVisible)
+    }
+  }, [actions, datasetRevision])
 
   async function addItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
-    const name = String(data.get("name"))
+    const name = productName.value
+    const nameEvent = { name: "product_name_submitted", source: productName.source, suggestionsAvailable: suggestionsAvailable.current } as const
     const quantityText = String(data.get("quantity") ?? "")
     const desiredPrice = String(data.get("desired-price"))
     if (await run("add", () => {
@@ -91,60 +120,74 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
       const quantitySource = unit === "un" && !newQuantityEdited.current && quantity === 1 ? "default" : "entered"
       return actions.addItem(list.id, name, quantity, parsePrice(desiredPrice), quantitySource, unit)
     })) {
+      analytics.track(nameEvent)
       form.reset()
+      setProductName({ value: "", source: "typed" })
       setUnit("un")
+      suggestionsAvailable.current = false
       newQuantityEdited.current = false
-      form.querySelector("input")?.focus()
+      form.querySelector<HTMLInputElement>("#product-name")?.focus()
     }
   }
 
   return (
-    <div className="grid min-w-0 gap-5">
-      <form onSubmit={addItem} className="item-composer surface p-4 sm:p-5">
-        <h2 className="mb-4 text-base font-semibold tracking-tight">Adicionar produto</h2>
-        <div className="composer-fields">
-          <div className={cn(fieldGroup, "composer-product")}>
-            <Label htmlFor="product-name">Produto</Label>
-            <Input id="product-name" name="name" placeholder="Ex. Ovos" required autoComplete="off" />
-          </div>
-          <div className={fieldGroup}>
-            <Label htmlFor="desired-price" className="flex-wrap gap-x-1.5 gap-y-0.5">
-              Preço <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
-            </Label>
-            <PriceInput key={unit} id="desired-price" name="desired-price"
-              aria-describedby={unit === "kg" ? "portion-price-help" : undefined} />
-          </div>
-          <div className={fieldGroup}>
-            <Label htmlFor="product-quantity">{unit === "kg" ? "Peso" : "Quantidade"}</Label>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
-              <QuantityInput
-                key={unit} id="product-quantity" name="quantity" unit={unit}
-                className="px-2"
-                defaultQuantity={unit === "un" ? 1 : undefined} required
-                onChange={() => { newQuantityEdited.current = true }}
-              />
-              <select
-                aria-label="Unidade de medida" value={unit} disabled={!!pending.add}
-                className="min-h-11 rounded-md border border-input bg-card px-1.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                onChange={event => {
-                  setUnit(event.currentTarget.value === "kg" ? "kg" : "un")
-                  newQuantityEdited.current = false
-                }}
-              >
-                <option value="un">Un.</option>
-                <option value="kg">kg</option>
-              </select>
-            </div>
-          </div>
-          <Button type="submit" disabled={!!pending.add} className="composer-submit">
-            <Plus aria-hidden="true" />
-            Adicionar
-          </Button>
+    <form onSubmit={addItem} className="item-composer surface p-4 sm:p-5">
+      <h2 className="mb-4 text-base font-semibold tracking-tight">Adicionar produto</h2>
+      <div className="composer-fields">
+        <div className={cn(fieldGroup, "composer-product")}>
+          <Label htmlFor="product-name">Produto</Label>
+          <ProductNameInput value={productName.value}
+            index={suggestions?.revision === datasetRevision ? suggestions.index : emptySuggestions}
+            onChange={(value, source) => setProductName({ value, source })}
+            onSuggestionsShown={onSuggestionsShown} />
         </div>
-        {unit === "kg" && <p id="portion-price-help" className="mt-2 text-xs text-muted-foreground">Informe o valor para o peso indicado.</p>}
-        <InlineError message={errors.add} />
-      </form>
+        <div className={fieldGroup}>
+          <Label htmlFor="desired-price" className="flex-wrap gap-x-1.5 gap-y-0.5">
+            Preço <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
+          </Label>
+          <PriceInput key={unit} id="desired-price" name="desired-price"
+            aria-describedby={unit === "kg" ? "portion-price-help" : undefined} />
+        </div>
+        <div className={fieldGroup}>
+          <Label htmlFor="product-quantity">{unit === "kg" ? "Peso" : "Quantidade"}</Label>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+            <QuantityInput
+              key={unit} id="product-quantity" name="quantity" unit={unit}
+              className="px-2"
+              defaultQuantity={unit === "un" ? 1 : undefined} required
+              onChange={() => { newQuantityEdited.current = true }}
+            />
+            <select
+              aria-label="Unidade de medida" value={unit} disabled={!!pending.add}
+              className="min-h-11 rounded-md border border-input bg-card px-1.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              onChange={event => {
+                setUnit(event.currentTarget.value === "kg" ? "kg" : "un")
+                newQuantityEdited.current = false
+              }}
+            >
+              <option value="un">Un.</option>
+              <option value="kg">kg</option>
+            </select>
+          </div>
+        </div>
+        <Button type="submit" disabled={!!pending.add} className="composer-submit">
+          <Plus aria-hidden="true" />
+          Adicionar
+        </Button>
+      </div>
+      {unit === "kg" && <p id="portion-price-help" className="mt-2 text-xs text-muted-foreground">Informe o valor para o peso indicado.</p>}
+      <InlineError message={errors.add} />
+    </form>
+  )
+}
 
+export function ListEditor(props: FlowProps & { datasetRevision: number }) {
+  const { list, actions, run, pending, errors } = props
+  const editedQuantities = useRef(new Set<string>())
+
+  return (
+    <div className="grid min-w-0 gap-5">
+      <AddProductForm {...props} />
       {list.items.length ? (
         <section className="surface" aria-labelledby="planned-products">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5">

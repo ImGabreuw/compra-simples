@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { readBackup } from "../src/application/data-transfer-schema.ts"
+import { suggestProductNames } from "../src/application/product-suggestions.ts"
 import { createShoppingListActions } from "../src/application/shopping-list-actions.ts"
 import type { CheckLocation, ShoppingEvent } from "../src/application/shopping-events.ts"
 import type { SavedShoppingList, ShoppingListRepository } from "../src/application/shopping-list-repository.ts"
@@ -288,4 +289,32 @@ test("buying again opens a new editable list with the original plan", async () =
   assert.ok(copy.items.every(item => completed.items.every(previous => previous.id !== item.id)))
   assert.deepEqual(await newActions().open(), copy)
   assert.deepEqual(await actions.openSaved(list.id), completed)
+})
+
+test("suggestions refresh after checkout and adding a suggested name leaves the old purchase intact", async () => {
+  const { actions, events } = setup()
+  const { id } = await actions.open()
+  const { items: [bread] } = await actions.addItem(id, "Pão francês", 1, 210)
+  await actions.addItem(id, "Pão de queijo", 1, 350)
+  assert.deepEqual(suggestProductNames(await actions.loadProductSuggestions(), "pao"), [])
+  await actions.startShopping(id)
+  await actions.setItemChecked(id, bread.id, true)
+  await actions.startReview(id)
+  await actions.complete(id, {})
+
+  const [suggestion] = suggestProductNames(await actions.loadProductSuggestions(), "pao")
+  assert.equal(suggestion?.name, "Pão francês")
+  assert.equal(suggestProductNames(await actions.loadProductSuggestions(), "queijo").length, 0)
+  const draft = await actions.newList()
+  const added = await actions.addItem(draft.id, suggestion.name, 500, 450, "entered", "kg")
+  assert.equal(added.items[0].name, "Pão francês")
+  assert.equal(added.items[0].quantityUnit, "kg")
+  assert.equal(added.items[0].plannedQuantity, 500)
+  assert.equal(added.items[0].desiredUnitPriceCents, 450)
+  const addedEvent = events.at(-1)
+  assert.ok(addedEvent?.name === "list_item_added")
+  assert.equal(addedEvent.item.name, "Pão francês")
+  const completed = await actions.openSaved(id)
+  assert.equal(completed.items[0].plannedQuantity, 1)
+  assert.equal(completed.items[0].unitPriceCents, 210)
 })

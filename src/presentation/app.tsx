@@ -408,7 +408,7 @@ export function App({ actions, analytics, transfer, datasetRevision, startInHist
               ) : (
                 <div className="flow-grid">
                   {viewingList
-                    ? <ListEditor key={flowProps.list.id} {...flowProps} />
+                    ? <ListEditor key={flowProps.list.id} {...flowProps} datasetRevision={datasetRevision} />
                     : <Shopping {...flowProps} />}
                   <PurchaseSummary
                     {...flowProps}
