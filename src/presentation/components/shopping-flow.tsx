@@ -109,7 +109,7 @@ export function ListEditor({ list, actions, run, pending, errors }: FlowProps) {
           </div>
           <div className={fieldGroup}>
             <Label htmlFor="desired-price" className="flex-wrap gap-x-1.5 gap-y-0.5">
-              {unit === "kg" ? "Preço total" : "Preço por un."} <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
+              Preço <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
             </Label>
             <PriceInput key={unit} id="desired-price" name="desired-price"
               aria-describedby={unit === "kg" ? "portion-price-help" : undefined} />
