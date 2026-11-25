@@ -80,3 +80,20 @@ test("ranking uses Portuguese collation for equal frequencies and dates and caps
   ])]
   assert.deepEqual(suggestions(records, "cafe"), ["Café", "Café Ácido", "Café Claro", "Café Descafeinado", "Café Escuro"])
 })
+
+test("incremental queries match partial words even when the name contains words in between", () => {
+  const records = [purchase("1", 10, ["Leite integral sem lactose 1 L", "Leite condensado"])]
+  const expected = ["Leite integral sem lactose 1 L"]
+  assert.deepEqual(suggestions(records, "le lac"), expected)
+  assert.deepEqual(suggestions(records, "le lac "), expected)
+  assert.deepEqual(suggestions(records, "le lac 1l"), expected)
+})
+
+test("one typo suggests the saved spelling behind literal matches without relaxing package sizes", () => {
+  const records = [purchase("1", 10, ["Arroz 1 kg", "Arroz 10 kg", "Aroz parboilizado", "Leite 1,5 L", "Leite 15 L"])]
+  assert.deepEqual(suggestions(records, "aroz"), ["Aroz parboilizado", "Arroz 1 kg", "Arroz 10 kg"])
+  assert.deepEqual(suggestions(records, "aroz 1kg"), ["Arroz 1 kg"])
+  assert.deepEqual(suggestions(records, "leiet 1,5"), ["Leite 1,5 L"])
+  assert.deepEqual(suggestions(records, "leite 1"), [])
+  assert.deepEqual(suggestions(records, "arz"), [])
+})

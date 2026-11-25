@@ -18,7 +18,7 @@ export function ProductNameInput({ value, index, onChange, onSuggestionsShown }:
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [composing, setComposing] = useState(false)
   const suggestions = useMemo(() => suggestProductNames(index, value), [index, value])
-  const open = showOptions && !composing && suggestions.length > 0
+  const open = showOptions && suggestions.length > 0
   const activeIndex = open ? suggestions.findIndex(option => option.key === activeKey) : -1
   const activeOptionId = activeIndex < 0 ? undefined : `${popupId}-${activeIndex}`
 

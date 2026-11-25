@@ -296,7 +296,7 @@ test("suggestions refresh after checkout and adding a suggested name leaves the 
   const { id } = await actions.open()
   const { items: [bread] } = await actions.addItem(id, "Pão francês", 1, 210)
   await actions.addItem(id, "Pão de queijo", 1, 350)
-  assert.deepEqual(suggestProductNames(await actions.loadProductSuggestions(), "pao"), [])
+  assert.deepEqual(suggestProductNames(await actions.loadProductSuggestions(), "pao").map(item => item.name), ["Pão francês"])
   await actions.startShopping(id)
   await actions.setItemChecked(id, bread.id, true)
   await actions.startReview(id)
@@ -304,7 +304,7 @@ test("suggestions refresh after checkout and adding a suggested name leaves the 
 
   const [suggestion] = suggestProductNames(await actions.loadProductSuggestions(), "pao")
   assert.equal(suggestion?.name, "Pão francês")
-  assert.equal(suggestProductNames(await actions.loadProductSuggestions(), "queijo").length, 0)
+  assert.deepEqual(suggestProductNames(await actions.loadProductSuggestions(), "queijo").map(item => item.name), ["Queijo"])
   const draft = await actions.newList()
   const added = await actions.addItem(draft.id, suggestion.name, 500, 450, "entered", "kg")
   assert.equal(added.items[0].name, "Pão francês")
