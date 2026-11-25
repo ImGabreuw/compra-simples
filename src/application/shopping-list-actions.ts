@@ -16,6 +16,7 @@ import {
   startShopping,
 } from "../domain/shopping-list.ts"
 import type { ItemUnit, PurchaseDetails, ShoppingItem, ShoppingList } from "../domain/shopping-list.ts"
+import { buildProductSuggestionIndex } from "./product-suggestions.ts"
 import { shoppingEventVersion, type CheckLocation, type ShoppingEvent, type ShoppingEventData } from "./shopping-events.ts"
 import type { ShoppingListChange, ShoppingListRepository } from "./shopping-list-repository.ts"
 
@@ -85,6 +86,9 @@ export function createShoppingListActions(
       return create(duplicateCompletedList(list, newId(), newId), "list_duplicated")
     },
     listSaved: () => repository.getAll(),
+    async loadProductSuggestions() {
+      return buildProductSuggestionIndex(await repository.getAll())
+    },
     openSaved: (listId: string) => repository.get(listId),
     archive(listId: string) {
       return repository.update(listId, list => {

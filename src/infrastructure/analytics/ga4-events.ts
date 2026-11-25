@@ -42,6 +42,7 @@ function interactionParams(event: InteractionEvent): Params {
     case "review_blocker_shown": return { stage: "review", reason: event.reason }
     case "saved_list_opened": return { list_kind: event.kind }
     case "shopping_action_failed": return { stage: event.screen, reason: event.reason }
+    case "product_name_submitted": return { name_source: event.source, suggestions_available: Number(event.suggestionsAvailable) }
   }
 }
 
