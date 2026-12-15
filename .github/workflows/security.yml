@@ -47,4 +47,4 @@ jobs:
           --volume "${GITHUB_WORKSPACE}:/src:ro"
           --workdir /src
           semgrep/semgrep:1.189.0
-          scan --config p/security-audit --error --metrics=off
+          semgrep scan --config p/security-audit --error --metrics=off
