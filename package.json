@@ -3,9 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=24 <25"
-  },
+  "engines": { "node": ">=24 <25" },
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
@@ -35,10 +33,5 @@
     "vite": "^8.0.0",
     "vite-plugin-pwa": "^2.0.0",
     "workbox-window": "^7.4.1"
-  },
-  "overrides": {
-    "workbox-build": {
-      "glob": "14.0.8"
-    }
   }
 }
