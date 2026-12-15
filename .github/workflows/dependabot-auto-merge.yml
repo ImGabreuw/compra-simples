@@ -15,7 +15,6 @@ jobs:
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'ImGabreuw/compra-simples'
     runs-on: ubuntu-latest
     steps:
-      # Keep this workflow free of checkout or execution of pull request code.
       - name: Enable auto-merge after required checks pass
         run: gh pr merge --auto --squash "$PR_URL"
         env:
