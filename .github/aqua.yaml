@@ -1,0 +1,14 @@
+# Update package versions and regenerate their checksums with:
+# AQUA_CONFIG=.github/aqua.yaml aqua update-checksum
+registries:
+  - type: standard
+    ref: v4.595.0
+packages:
+  - name: gitleaks/gitleaks@v8.30.1
+  - name: google/osv-scanner@v2.7.1
+  - name: rhysd/actionlint@v1.7.12
+checksum:
+  enabled: true
+  require_checksum: true
+  supported_envs:
+    - linux/amd64
