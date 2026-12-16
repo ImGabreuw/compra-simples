@@ -3,8 +3,6 @@ name: Security scans
 on:
   pull_request:
     branches: [master]
-  push:
-    branches: [master]
   schedule:
     - cron: "17 6 1,15 * *"
   workflow_dispatch:
