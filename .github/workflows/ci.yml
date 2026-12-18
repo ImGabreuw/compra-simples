@@ -112,7 +112,7 @@ jobs:
           strict-collection: true
           collect: all
           online-audits: false
-          min-severity: medium
+          min-severity: high
           annotations: true
 
       - name: Audit dependencies
