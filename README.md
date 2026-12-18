@@ -40,7 +40,7 @@ A configuração de segurança segue o [Agentic Starter](https://github.com/ImGa
 - Pull requests para `master` verificam segredos em commits e no conteúdo atual. Os demais scanners executam conforme os arquivos alterados.
 - A auditoria completa executa aos sábados às 06:23 UTC e pode ser iniciada manualmente em **Actions → CI → Run workflow**. Não há uma execução adicional após cada merge.
 - Apenas execuções manuais e agendadas na branch padrão salvam os caches dos scanners.
-- O OSV-Scanner analisa dependências pelo lockfile; Semgrep analisa código, actionlint valida workflows e Zizmor audita a segurança dos workflows.
+- O OSV-Scanner analisa dependências pelo lockfile. O CI bloqueia vulnerabilidades com CVSS igual ou superior a 7, severidade desconhecida e erros de execução; vulnerabilidades abaixo desse limite não bloqueiam a PR. Semgrep analisa código, actionlint valida workflows e Zizmor audita a segurança dos workflows a partir de severidade média.
 - O Dependabot verifica atualizações npm e GitHub Actions semanalmente, com cooldown de sete dias para atualizações de versão. Atualizações de segurança não aguardam esse cooldown.
 
 ### Configuração do repositório no GitHub

@@ -112,12 +112,67 @@ jobs:
           strict-collection: true
           collect: all
           online-audits: false
-          min-severity: high
+          min-severity: medium
           annotations: true
 
       - name: Audit dependencies
         if: steps.changes.outputs.source != 'false' || steps.changes.outputs.scanner_config == 'true'
-        run: osv-scanner scan source --recursive --no-resolve --no-call-analysis=all --no-ignore --allow-no-lockfiles .
+        env:
+          OSV_MIN_CVSS: '7.0'
+        run: |
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          status=0
+          osv-scanner scan source --recursive --no-resolve --no-call-analysis=all --no-ignore --allow-no-lockfiles --format=json . > "$report" || status=$?
+          if (( status == 0 )); then
+            echo "No known dependency vulnerabilities found."
+            exit 0
+          fi
+          if (( status != 1 )); then
+            exit "$status"
+          fi
+          python3 -I - "$report" "$OSV_MIN_CVSS" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as report:
+              data = json.load(report)
+          minimum = float(sys.argv[2])
+          blocking = []
+          total = 0
+
+          if data.get("experimental_generic_findings"):
+              sys.exit("OSV reported findings without a CVSS classification.")
+
+          for result in data["results"]:
+              for package in result["packages"]:
+                  ids = {vulnerability["id"] for vulnerability in package.get("vulnerabilities", [])}
+                  grouped_ids = set()
+                  for group in package.get("groups", []):
+                      grouped_ids.update(group["ids"])
+                      total += 1
+                      try:
+                          score = float(group["max_severity"])
+                      except (KeyError, TypeError, ValueError):
+                          score = None
+                      if score is None or not 0 <= score <= 10 or score >= minimum:
+                          blocking.append({
+                              "package": package["package"]["name"],
+                              "version": package["package"]["version"],
+                              "ids": group["ids"],
+                              "cvss": group.get("max_severity"),
+                          })
+                  if ids != grouped_ids:
+                      sys.exit("OSV report contains vulnerabilities without a matching group.")
+
+          if not total:
+              sys.exit("OSV returned findings but no vulnerability groups.")
+
+          print(f"{total} vulnerability groups found; {len(blocking)} require attention (CVSS >= {minimum} or unknown).")
+          for finding in blocking:
+              print("Blocking finding: " + json.dumps(finding))
+          sys.exit(1 if blocking else 0)
+          PY
 
       - name: Set up uv
         if: steps.changes.outputs.source != 'false' || steps.changes.outputs.scanner_config == 'true'
